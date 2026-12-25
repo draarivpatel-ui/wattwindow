@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="WattWindow: offline-first home energy optimizer for 12 Days of AI. Drag flexible loads, beat the peak, cut carbon.">
+  <meta name="theme-color" content="#0f172a">
+  <title>WattWindow | Home Energy Optimizer</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230f172a'/%3E%3Cpath d='M30 70 L50 20 L70 70' stroke='%23fbbf24' stroke-width='8' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='55' r='6' fill='%2338bdf8'/%3E%3C/svg%3E">
+</head>
+<body>
+  <a href="#main" class="skip-link">Skip to content</a>
+
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <svg class="brand-icon" viewBox="0 0 100 100" aria-hidden="true">
+          <rect width="100" height="100" rx="20" fill="currentColor" opacity="0.1"/>
+          <path d="M30 70 L50 20 L70 70" stroke="#fbbf24" stroke-width="8" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="50" cy="55" r="6" fill="#38bdf8"/>
+        </svg>
+        <div>
+          <h1>WattWindow</h1>
+          <p class="tagline">See your energy. Shift your load. Shrink your footprint.</p>
+        </div>
+      </div>
+      <div class="header-controls">
+        <button id="theme-toggle" class="btn btn-ghost" aria-label="Toggle dark mode" title="Toggle theme">
+          <span id="theme-icon">Dark</span>
+        </button>
+        <button id="demo-btn" class="btn btn-primary">Guided Demo</button>
+        <button id="reset-demo-btn" class="btn btn-ghost" hidden>Reset Demo</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="preset-bar" aria-label="Scenario presets">
+    <span class="preset-label">Scenario:</span>
+    <div id="preset-buttons" class="preset-buttons" role="group" aria-label="Choose scenario"></div>
+  </nav>
+
+  <main id="main" class="app-main">
+
+    <!-- Step 1: The Problem (Tariff + Solar + Carbon chart) -->
+    <section id="section-chart" class="panel" aria-labelledby="chart-heading">
+      <div class="panel-header">
+        <h2 id="chart-heading">Your Day in Energy</h2>
+        <p class="panel-sub">24-hour price, solar, and carbon curves. Peak hours (16:00-21:00) cost 4x off-peak.</p>
+      </div>
+      <div class="chart-container">
+        <svg id="tariff-chart" viewBox="0 0 960 320" role="img" aria-label="24-hour tariff, solar, and carbon chart"></svg>
+      </div>
+      <div id="hour-inspector" class="hour-inspector" hidden>
+        <span id="inspector-content"></span>
+      </div>
+      <div class="tariff-controls">
+        <label class="slider-label">
+          Peak price ($/kWh)
+          <input type="range" id="peak-price-slider" min="0.10" max="0.50" step="0.01" value="0.32">
+          <span id="peak-price-value">0.32</span>
+        </label>
+        <label class="slider-label">
+          Off-peak price ($/kWh)
+          <input type="range" id="offpeak-price-slider" min="0.04" max="0.20" step="0.01" value="0.08">
+          <span id="offpeak-price-value">0.08</span>
+        </label>
+      </div>
+    </section>
+
+    <!-- Step 2-3: Schedule Grid (drag to explore) -->
+    <section id="section-grid" class="panel" aria-labelledby="grid-heading">
+      <div class="panel-header">
+        <h2 id="grid-heading">Your Flexible Loads</h2>
+        <p class="panel-sub">Drag appliance blocks to shift them. Red means a constraint violation. Green means valid.</p>
+      </div>
+      <div class="schedule-grid-wrapper">
+        <div id="schedule-grid" class="schedule-grid" role="grid" aria-label="24-hour appliance schedule"></div>
+      </div>
+      <div id="violation-banner" class="violation-banner" hidden role="alert"></div>
+      <div class="grid-actions">
+        <button id="baseline-btn" class="btn btn-secondary">Load Baseline</button>
+        <button id="optimize-btn" class="btn btn-primary">Optimize My Day</button>
+      </div>
+    </section>
+
+    <!-- Battery Panel -->
+    <section id="section-battery" class="panel" aria-labelledby="battery-heading">
+      <div class="panel-header">
+        <h2 id="battery-heading">Battery &amp; Power Flow</h2>
+        <p class="panel-sub">10 kWh home battery. SoC line, charge/discharge bars, net grid import/export.</p>
+      </div>
+      <div class="chart-container">
+        <svg id="battery-chart" viewBox="0 0 960 280" role="img" aria-label="Battery state of charge and power flow chart"></svg>
+      </div>
+    </section>
+
+    <!-- Step 5: Impact Telemetry -->
+    <section id="section-telemetry" class="panel" aria-labelledby="telemetry-heading">
+      <div class="panel-header">
+        <h2 id="telemetry-heading">Before &amp; After Impact</h2>
+        <p class="panel-sub">Baseline vs optimized, measured live on this scenario.</p>
+      </div>
+      <div id="telemetry-cards" class="telemetry-cards"></div>
+    </section>
+
+    <!-- Step 4: ML Forecaster Panel -->
+    <section id="section-ml" class="panel" aria-labelledby="ml-heading">
+      <div class="panel-header">
+        <h2 id="ml-heading">On-Device ML Forecaster</h2>
+        <p class="panel-sub">Ridge Regression trained in your browser on 60 days of seeded synthetic telemetry. No network. No server.</p>
+      </div>
+      <div class="ml-disclaimer">
+        Training data is <strong>synthetic educational telemetry</strong> generated from a fixed seed. Metrics below are honest held-out test results (18 days never seen during training).
+      </div>
+      <div id="ml-metrics" class="ml-metrics"></div>
+      <div class="ml-controls">
+        <fieldset class="control-group">
+          <legend>Schedule Source</legend>
+          <label class="radio-label">
+            <input type="radio" name="schedule-source" value="oracle" checked>
+            Perfect Oracle (actual solar + carbon)
+          </label>
+          <label class="radio-label">
+            <input type="radio" name="schedule-source" value="ml">
+            On-Device ML Forecast
+          </label>
+        </fieldset>
+        <label class="slider-label">
+          Carbon weight (lambda, $/kg CO2)
+          <input type="range" id="lambda-slider" min="0" max="1" step="0.05" value="0">
+          <span id="lambda-value">0.00</span>
+        </label>
+      </div>
+      <div id="forecast-value" class="forecast-value" hidden></div>
+    </section>
+
+    <!-- Step 6: Export -->
+    <section id="section-export" class="panel" aria-labelledby="export-heading">
+      <div class="panel-header">
+        <h2 id="export-heading">Take It With You</h2>
+        <p class="panel-sub">Export your optimized schedule. Same input always produces the same hash.</p>
+      </div>
+      <div class="export-actions">
+        <button id="export-schedule-csv" class="btn btn-secondary">Download Schedule CSV</button>
+        <button id="export-summary-csv" class="btn btn-secondary">Download Summary CSV</button>
+        <button id="export-json" class="btn btn-secondary">Download JSON Report</button>
+      </div>
+      <div class="hash-display">
+        <span class="hash-label">Reproducibility Hash (FNV-1a):</span>
+        <code id="hash-value" class="hash-value">computing...</code>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Guided Demo Overlay -->
+  <div id="demo-overlay" class="demo-overlay" hidden>
+    <div class="demo-backdrop"></div>
+    <div class="demo-dock" role="dialog" aria-labelledby="demo-step-title" aria-live="polite">
+      <div class="demo-progress">
+        <span id="demo-step-counter">Step 1 of 6</span>
+        <div class="demo-progress-bar"><div id="demo-progress-fill"></div></div>
+      </div>
+      <h3 id="demo-step-title">The Problem</h3>
+      <p id="demo-step-body">Loading...</p>
+      <div class="demo-actions">
+        <button id="demo-prev" class="btn btn-ghost">Back</button>
+        <button id="demo-next" class="btn btn-primary">Next</button>
+        <button id="demo-close" class="btn btn-ghost">Exit Demo</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="app-footer">
+    <p>
+      WattWindow v1.0.0 | Zero backend, zero tracking, fully offline.
+      Built for <strong>12 Days of AI</strong> (AI for Planet category).
+    </p>
+    <p class="footer-hash">
+      Schedule reproducibility hash: <code id="footer-hash">...</code>
+    </p>
+    <p class="footer-disclaimer">
+      Carbon intensity values are illustrative. ML training data is synthetic educational telemetry.
+      AI coding assistance disclosed per hackathon rules. Optimizer core is deterministic, not ML.
+    </p>
+  </footer>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>

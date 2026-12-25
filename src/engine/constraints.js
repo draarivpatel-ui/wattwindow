@@ -1,0 +1,160 @@
+// WattWindow constraint validation.
+// Pure functions: given a schedule + dataset, return violation list.
+
+import { HOURS, BATTERY, hourIndex } from './presets.js';
+
+export const TOLERANCE = 1e-6;
+
+// Check hourly energy balance: solar + discharge + import == load + charge + export
+export function checkEnergyBalance(hourRow) {
+  const lhs = hourRow.solarKW + hourRow.batteryDischargeKW + hourRow.gridImportKW;
+  const rhs = hourRow.totalLoadKW + hourRow.batteryChargeKW + hourRow.gridExportKW;
+  return Math.abs(lhs - rhs) <= TOLERANCE;
+}
+
+// Validate a full 24-hour schedule against all constraints.
+// schedule: array of 24 hour-rows, each:
+// { hour, solarKW, gridImportKW, gridExportKW, batteryChargeKW, batteryDischargeKW,
+//   batterySocPct, evKW, dishwasherKW, laundryKW, poolPumpKW, waterHeaterKW,
+//   baseLoadKW, totalLoadKW }
+// dataset: from buildDataset()
+// Returns array of violation strings. Empty array == fully valid.
+export function validateSchedule(schedule, dataset) {
+  const violations = [];
+  const bat = dataset.battery || BATTERY;
+
+  for (let h = 0; h < HOURS; h++) {
+    const row = schedule[h];
+    if (!row) {
+      violations.push(`hour ${h}: missing row`);
+      continue;
+    }
+
+    // Energy balance
+    if (!checkEnergyBalance(row)) {
+      const lhs = row.solarKW + row.batteryDischargeKW + row.gridImportKW;
+      const rhs = row.totalLoadKW + row.batteryChargeKW + row.gridExportKW;
+      violations.push(`hour ${h}: energy balance off by ${(lhs - rhs).toExponential(3)} kW`);
+    }
+
+    // Battery SoC bounds
+    if (row.batterySocPct < -TOLERANCE || row.batterySocPct > 100 + TOLERANCE) {
+      violations.push(`hour ${h}: battery SoC ${row.batterySocPct.toFixed(2)}% out of [0,100]`);
+    }
+
+    // No simultaneous charge & discharge
+    if (row.batteryChargeKW > TOLERANCE && row.batteryDischargeKW > TOLERANCE) {
+      violations.push(`hour ${h}: simultaneous battery charge (${row.batteryChargeKW.toFixed(3)} kW) and discharge (${row.batteryDischargeKW.toFixed(3)} kW)`);
+    }
+
+    // Battery power caps
+    if (row.batteryChargeKW > bat.maxChargeKW + TOLERANCE) {
+      violations.push(`hour ${h}: battery charge ${row.batteryChargeKW.toFixed(3)} kW exceeds ${bat.maxChargeKW} kW cap`);
+    }
+    if (row.batteryDischargeKW > bat.maxDischargeKW + TOLERANCE) {
+      violations.push(`hour ${h}: battery discharge ${row.batteryDischargeKW.toFixed(3)} kW exceeds ${bat.maxDischargeKW} kW cap`);
+    }
+
+    // No grid arbitrage: export cannot exceed solar + discharge
+    const maxExport = row.solarKW + row.batteryDischargeKW;
+    if (row.gridExportKW > maxExport + TOLERANCE) {
+      violations.push(`hour ${h}: grid export ${row.gridExportKW.toFixed(3)} kW exceeds solar+discharge ${maxExport.toFixed(3)} kW (arbitrage)`);
+    }
+
+    // Non-negative imports/exports
+    if (row.gridImportKW < -TOLERANCE) violations.push(`hour ${h}: negative import`);
+    if (row.gridExportKW < -TOLERANCE) violations.push(`hour ${h}: negative export`);
+  }
+
+  // Appliance window checks
+  for (const app of dataset.appliances) {
+    const key = app.id + 'KW';
+    const camelKey = app.id.replace(/_([a-z])/g, (_, c) => c.toUpperCase()) + 'KW';
+    const powerKey = camelKey in schedule[0] ? camelKey : key;
+
+    if (app.type === 'block') {
+      // Find contiguous blocks of non-zero power
+      let inBlock = false;
+      let blockStart = -1;
+      let blockHours = 0;
+      for (let h = 0; h <= HOURS; h++) {
+        const val = h < HOURS ? (schedule[h][powerKey] || 0) : 0;
+        if (val > TOLERANCE && !inBlock) {
+          inBlock = true;
+          blockStart = h;
+          blockHours = 1;
+        } else if (val > TOLERANCE && inBlock) {
+          blockHours++;
+        } else if (val <= TOLERANCE && inBlock) {
+          inBlock = false;
+          // Check this block fits in some window
+          const fits = app.windows.some(([ws, we]) => blockStart >= ws && blockStart + blockHours <= we);
+          if (!fits) {
+            violations.push(`${app.name}: block at hour ${blockStart} (${blockHours}h) outside allowed windows ${JSON.stringify(app.windows)}`);
+          }
+          if (blockHours !== app.durationHours) {
+            violations.push(`${app.name}: block length ${blockHours}h != required ${app.durationHours}h`);
+          }
+        }
+      }
+    } else if (app.type === 'splittable') {
+      // EV: check per-hour cap and total energy by deadline
+      let cumulative = 0;
+      for (let h = 0; h < HOURS; h++) {
+        const val = schedule[h][powerKey] || 0;
+        if (val > app.maxKW + TOLERANCE) {
+          violations.push(`${app.name}: hour ${h} power ${val.toFixed(3)} kW exceeds ${app.maxKW} kW cap`);
+        }
+        // Check hour is within allowed window (wrap-around aware)
+        const inWindow = app.windows.some(([ws, we]) => {
+          if (we > 24) {
+            // wrap-around window like [17, 31] meaning 17:00..07:00
+            return h >= ws || h <= we - 24;
+          }
+          return h >= ws && h < we;
+        });
+        if (val > TOLERANCE && !inWindow) {
+          violations.push(`${app.name}: charging at hour ${h} outside allowed window`);
+        }
+        cumulative += val;
+      }
+      const target = dataset.evTargetKWh !== undefined ? dataset.evTargetKWh : app.energyKWh;
+      // Energy delivered by deadline hour (07:00 = hour index 7)
+      let byDeadline = 0;
+      for (let h = 0; h < HOURS; h++) {
+        const hi = hourIndex(h);
+        // Hours 17..23 and 0..6 count toward the 07:00 deadline
+        if (hi >= 17 || hi < 7) {
+          byDeadline += schedule[h][powerKey] || 0;
+        }
+      }
+      if (byDeadline < target - TOLERANCE) {
+        violations.push(`${app.name}: only ${byDeadline.toFixed(2)} kWh by 07:00, need ${target} kWh`);
+      }
+    }
+  }
+
+  return violations;
+}
+
+// Quick check: is a specific appliance placement valid?
+export function isPlacementValid(app, startHour, dataset) {
+  if (app.type === 'block') {
+    const end = startHour + app.durationHours;
+    return app.windows.some(([ws, we]) => startHour >= ws && end <= we);
+  }
+  return true; // splittable handled separately
+}
+
+// Returns a human-readable reason string for an invalid placement, or null if valid.
+export function placementViolationReason(app, startHour, dataset) {
+  if (app.type === 'block') {
+    const end = startHour + app.durationHours;
+    const fits = app.windows.some(([ws, we]) => startHour >= ws && end <= we);
+    if (!fits) {
+      const winStr = app.windows.map(([ws, we]) => `${String(ws).padStart(2, '0')}:00-${String(we).padStart(2, '0')}:00`).join(' or ');
+      return `outside window ${winStr}`;
+    }
+  }
+  return null;
+}

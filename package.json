@@ -1,0 +1,14 @@
+{
+  "name": "wattwindow",
+  "version": "1.0.0",
+  "description": "Zero-backend offline-first home energy optimizer for 12 Days of AI",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "check": "node scripts/check.mjs"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  }
+}
