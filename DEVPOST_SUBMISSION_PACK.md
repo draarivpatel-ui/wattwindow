@@ -34,7 +34,7 @@ Measured across all 4 scenario presets (see README for full verified numbers tab
 | Cloudy Low-Solar Day | $14.21 | $5.32 | 63% | 32.08 kg | 23.31 kg | +$0.00/day |
 
 - **Bill reduction**: 57-76% across all 4 presets; the optimizer strictly beats the baseline on cost everywhere
-- **Carbon reduction**: 21-44% reduction in grid carbon across all presets
+- **Carbon reduction**: 24-44% reduction in grid carbon across all presets
 - **Peak import reduction**: optimized peak import drops to 0.00 kW (from 13.10 kW baseline) on all presets
 - **Solar self-consumption**: maintained or improved on all presets
 - **ML forecast honesty**: ML-planned schedules evaluated on actuals have zero constraint violations and strictly beat baseline on bill across all 4 presets; the Value of Perfect Foresight gap is non-negative everywhere

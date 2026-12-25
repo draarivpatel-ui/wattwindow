@@ -15,6 +15,7 @@ import {
   solveFlows,
   buildBaselinePlacements,
   evaluateForecastVsOracle,
+  computeTelemetry,
 } from './engine/optimizer.js';
 import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './engine/ml-forecast.js';
 import {
@@ -248,7 +249,7 @@ function renderTariffChart() {
   const H = 320;
   const padL = 56;
   const padR = 56;
-  const padT = 24;
+  const padT = 48;
   const padB = 40;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
@@ -258,6 +259,39 @@ function renderTariffChart() {
   const maxPrice = Math.max(...ds.tariff) * 1.15;
   const maxSolar = Math.max(...ds.solar, 1) * 1.15;
   const maxCarbon = Math.max(...ds.carbon) * 1.15;
+
+  // Y-axis gridlines and tick labels (price scale)
+  const yTicks = [
+    { value: 0, label: '$0.00' },
+    { value: maxPrice / 2, label: `$${(maxPrice / 2).toFixed(2)}` },
+    { value: maxPrice, label: `$${maxPrice.toFixed(2)}` },
+  ];
+  for (const tick of yTicks) {
+    const ty = padT + plotH - (tick.value / maxPrice) * plotH;
+    if (tick.value > 0) {
+      svg.appendChild(
+        svgEl('line', {
+          x1: padL,
+          y1: ty,
+          x2: W - padR,
+          y2: ty,
+          stroke: 'var(--border)',
+          'stroke-width': 1,
+          'stroke-dasharray': '2 4',
+          opacity: 0.6,
+        })
+      );
+    }
+    const label = svgEl('text', {
+      x: padL - 6,
+      y: ty + 3,
+      'text-anchor': 'end',
+      'font-size': '10',
+      fill: 'var(--text-muted)',
+    });
+    label.textContent = tick.label;
+    svg.appendChild(label);
+  }
 
   // Peak zone shading (16:00-21:00)
   const peakX = padL + 16 * barW;
@@ -388,8 +422,8 @@ function renderTariffChart() {
   priceAxisLabel.textContent = 'Price $/kWh';
   svg.appendChild(priceAxisLabel);
 
-  // Legend
-  const legendY = padT + 4;
+  // Legend (positioned in top padding area, above the plot)
+  const legendY = 20;
   const legendItems = [
     { color: 'var(--accent)', label: 'Price', x: padL + 200 },
     { color: 'var(--solar)', label: 'Solar actual', x: padL + 280 },
@@ -692,8 +726,8 @@ function renderBatteryChart() {
   const W = 960;
   const H = 280;
   const padL = 56;
-  const padR = 56;
-  const padT = 24;
+  const padR = 72;
+  const padT = 36;
   const padB = 40;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
@@ -705,8 +739,60 @@ function renderBatteryChart() {
     1
   );
 
-  // Zero line
   const zeroY = padT + plotH / 2;
+
+  // Horizontal reference gridlines + left SoC ticks + right power ticks
+  const socTicks = [
+    { pct: 100, y: padT },
+    { pct: 50, y: zeroY },
+    { pct: 0, y: padT + plotH },
+  ];
+  for (const tick of socTicks) {
+    if (tick.pct !== 50) {
+      svg.appendChild(
+        svgEl('line', {
+          x1: padL,
+          y1: tick.y,
+          x2: W - padR,
+          y2: tick.y,
+          stroke: 'var(--border)',
+          'stroke-width': 1,
+          'stroke-dasharray': '2 4',
+          opacity: 0.6,
+        })
+      );
+    }
+    const label = svgEl('text', {
+      x: padL - 6,
+      y: tick.y + 3,
+      'text-anchor': 'end',
+      'font-size': '10',
+      fill: 'var(--text-muted)',
+    });
+    label.textContent = `${tick.pct}%`;
+    svg.appendChild(label);
+  }
+
+  const powerTicks = [
+    { kw: maxPower, y: padT },
+    { kw: 0, y: zeroY },
+    { kw: -maxPower, y: padT + plotH },
+  ];
+  for (const tick of powerTicks) {
+    const label = svgEl('text', {
+      x: W - padR + 6,
+      y: tick.y + 3,
+      'text-anchor': 'start',
+      'font-size': '10',
+      fill: 'var(--text-muted)',
+    });
+    if (tick.kw > 0) label.textContent = `+${tick.kw.toFixed(1)} kW`;
+    else if (tick.kw < 0) label.textContent = `${tick.kw.toFixed(1)} kW`;
+    else label.textContent = '0 kW';
+    svg.appendChild(label);
+  }
+
+  // Zero line
   svg.appendChild(
     svgEl('line', {
       x1: padL,
@@ -822,15 +908,16 @@ function renderBatteryChart() {
     svg.appendChild(label);
   }
 
-  // Legend
+  // Legend (positioned in top padding area, above the plot)
+  const legendY = 16;
   const legendItems = [
     { color: 'var(--battery)', label: 'Battery SoC %', x: padL },
     { color: 'var(--import)', label: 'Grid import kW', x: padL + 160 },
     { color: 'var(--export)', label: 'Grid export kW', x: padL + 300 },
   ];
   for (const item of legendItems) {
-    svg.appendChild(svgEl('rect', { x: item.x, y: padT - 14, width: 12, height: 3, fill: item.color, rx: 1 }));
-    const t = svgEl('text', { x: item.x + 16, y: padT - 9, 'font-size': '10', fill: 'var(--text-muted)' });
+    svg.appendChild(svgEl('rect', { x: item.x, y: legendY - 8, width: 12, height: 3, fill: item.color, rx: 1 }));
+    const t = svgEl('text', { x: item.x + 16, y: legendY - 3, 'font-size': '10', fill: 'var(--text-muted)' });
     t.textContent = item.label;
     svg.appendChild(t);
   }
@@ -844,35 +931,37 @@ function renderTelemetry() {
   container.innerHTML = '';
 
   const base = state.baselineResult.telemetry;
-  const opt = state.optimizedResult.telemetry;
+  const active = computeTelemetry(state.currentRows, state.dataset);
+  const isOptimized = scheduleHash(state.currentRows) === state.hash;
+  const planLabel = isOptimized ? 'optimized' : 'current plan';
 
   const cards = [
     {
       title: 'Daily Bill',
       baseline: `$${base.billUSD.toFixed(2)}`,
-      optimized: `$${opt.billUSD.toFixed(2)}`,
-      delta: opt.billUSD - base.billUSD,
-      deltaPct: base.billUSD !== 0 ? ((opt.billUSD - base.billUSD) / base.billUSD) * 100 : 0,
+      optimized: `$${active.billUSD.toFixed(2)}`,
+      delta: active.billUSD - base.billUSD,
+      deltaPct: base.billUSD !== 0 ? ((active.billUSD - base.billUSD) / base.billUSD) * 100 : 0,
       unit: '$',
       lowerIsBetter: true,
-      annual: `$${opt.annualizedBillUSD.toFixed(0)}/yr optimized vs $${base.annualizedBillUSD.toFixed(0)}/yr baseline`,
+      annual: `$${active.annualizedBillUSD.toFixed(0)}/yr ${planLabel} vs $${base.annualizedBillUSD.toFixed(0)}/yr baseline`,
     },
     {
       title: 'Net Carbon',
       baseline: `${base.carbonKG.toFixed(2)} kg`,
-      optimized: `${opt.carbonKG.toFixed(2)} kg`,
-      delta: opt.carbonKG - base.carbonKG,
-      deltaPct: base.carbonKG !== 0 ? ((opt.carbonKG - base.carbonKG) / base.carbonKG) * 100 : 0,
+      optimized: `${active.carbonKG.toFixed(2)} kg`,
+      delta: active.carbonKG - base.carbonKG,
+      deltaPct: base.carbonKG !== 0 ? ((active.carbonKG - base.carbonKG) / base.carbonKG) * 100 : 0,
       unit: 'kg',
       lowerIsBetter: true,
-      annual: `${opt.annualizedCarbonKG.toFixed(0)} kg/yr optimized vs ${base.annualizedCarbonKG.toFixed(0)} kg/yr baseline`,
+      annual: `${active.annualizedCarbonKG.toFixed(0)} kg/yr ${planLabel} vs ${base.annualizedCarbonKG.toFixed(0)} kg/yr baseline`,
     },
     {
       title: 'Peak-Hour Import (16-21)',
       baseline: `${base.peakImportKW.toFixed(2)} kW`,
-      optimized: `${opt.peakImportKW.toFixed(2)} kW`,
-      delta: opt.peakImportKW - base.peakImportKW,
-      deltaPct: base.peakImportKW !== 0 ? ((opt.peakImportKW - base.peakImportKW) / base.peakImportKW) * 100 : 0,
+      optimized: `${active.peakImportKW.toFixed(2)} kW`,
+      delta: active.peakImportKW - base.peakImportKW,
+      deltaPct: base.peakImportKW !== 0 ? ((active.peakImportKW - base.peakImportKW) / base.peakImportKW) * 100 : 0,
       unit: 'kW',
       lowerIsBetter: true,
       annual: 'Max grid draw during the 4 PM to 9 PM peak window',
@@ -880,9 +969,9 @@ function renderTelemetry() {
     {
       title: 'Solar Self-Consumption',
       baseline: `${base.solarSelfConsumptionPct.toFixed(1)}%`,
-      optimized: `${opt.solarSelfConsumptionPct.toFixed(1)}%`,
-      delta: opt.solarSelfConsumptionPct - base.solarSelfConsumptionPct,
-      deltaPct: base.solarSelfConsumptionPct !== 0 ? ((opt.solarSelfConsumptionPct - base.solarSelfConsumptionPct) / base.solarSelfConsumptionPct) * 100 : 0,
+      optimized: `${active.solarSelfConsumptionPct.toFixed(1)}%`,
+      delta: active.solarSelfConsumptionPct - base.solarSelfConsumptionPct,
+      deltaPct: base.solarSelfConsumptionPct !== 0 ? ((active.solarSelfConsumptionPct - base.solarSelfConsumptionPct) / base.solarSelfConsumptionPct) * 100 : 0,
       unit: '%',
       lowerIsBetter: false,
       annual: 'Share of rooftop solar used on-site instead of exported',
@@ -893,8 +982,19 @@ function renderTelemetry() {
     const isGood = card.lowerIsBetter ? card.delta < -1e-9 : card.delta > 1e-9;
     const isBad = card.lowerIsBetter ? card.delta > 1e-9 : card.delta < -1e-9;
     const deltaClass = isGood ? 'good' : isBad ? 'bad' : 'neutral';
-    const deltaSign = card.delta > 0 ? '+' : '';
     const pctSign = card.deltaPct > 0 ? '+' : '';
+
+    let deltaText;
+    if (card.unit === '$') {
+      const sign = card.delta < 0 ? '-' : '+';
+      deltaText = `${sign}$${Math.abs(card.delta).toFixed(2)}`;
+    } else if (card.unit === '%') {
+      const sign = card.delta > 0 ? '+' : '';
+      deltaText = `${sign}${card.delta.toFixed(1)} pp`;
+    } else {
+      const sign = card.delta > 0 ? '+' : '';
+      deltaText = `${sign}${card.delta.toFixed(2)} ${card.unit}`;
+    }
 
     const cardEl = el('div', { className: 'telemetry-card' }, [
       el('h3', { textContent: card.title }),
@@ -905,7 +1005,7 @@ function renderTelemetry() {
       ]),
       el('span', {
         className: `telemetry-delta ${deltaClass}`,
-        textContent: `${deltaSign}${card.delta.toFixed(2)} ${card.unit} (${pctSign}${card.deltaPct.toFixed(1)}%)`,
+        textContent: `${deltaText} (${pctSign}${card.deltaPct.toFixed(1)}%)`,
       }),
       el('p', { className: 'telemetry-annual', textContent: card.annual }),
     ]);
@@ -926,9 +1026,10 @@ function renderMLMetrics() {
   function metricRow(name, value, opts = {}) {
     const { good = null, suffix = '', decimals = 4 } = opts;
     const cls = good === true ? 'good' : good === false ? 'bad' : '';
+    const display = typeof value === 'string' ? value : value.toFixed(decimals) + suffix;
     return el('div', { className: 'ml-metric-row' }, [
       el('span', { className: 'metric-name', textContent: name }),
-      el('span', { className: `metric-value ${cls}`, textContent: value.toFixed(decimals) + suffix }),
+      el('span', { className: `metric-value ${cls}`, textContent: display }),
     ]);
   }
 
@@ -941,9 +1042,8 @@ function renderMLMetrics() {
     metricRow('Persistence R^2', m.solar.persistenceMetrics.r2, { decimals: 4 }),
     metricRow('Persistence MAE', m.solar.persistenceMetrics.mae, { suffix: ' kW', decimals: 4 }),
     metricRow('Persistence RMSE', m.solar.persistenceMetrics.rmse, { suffix: ' kW', decimals: 4 }),
-    metricRow('Beats persistence?', m.solar.metrics.r2 > m.solar.persistenceMetrics.r2 ? 1 : 0, {
+    metricRow('Beats persistence?', m.solar.metrics.r2 > m.solar.persistenceMetrics.r2 ? 'Yes' : 'No', {
       good: m.solar.metrics.r2 > m.solar.persistenceMetrics.r2,
-      decimals: 0,
     }),
   ]);
 
@@ -956,9 +1056,8 @@ function renderMLMetrics() {
     metricRow('Persistence R^2', m.carbon.persistenceMetrics.r2, { decimals: 4 }),
     metricRow('Persistence MAE', m.carbon.persistenceMetrics.mae, { suffix: ' kg', decimals: 4 }),
     metricRow('Persistence RMSE', m.carbon.persistenceMetrics.rmse, { suffix: ' kg', decimals: 4 }),
-    metricRow('Beats persistence?', m.carbon.metrics.r2 > m.carbon.persistenceMetrics.r2 ? 1 : 0, {
+    metricRow('Beats persistence?', m.carbon.metrics.r2 > m.carbon.persistenceMetrics.r2 ? 'Yes' : 'No', {
       good: m.carbon.metrics.r2 > m.carbon.persistenceMetrics.r2,
-      decimals: 0,
     }),
   ]);
 
@@ -1145,7 +1244,6 @@ function applyTariffOverride() {
     if (h >= 16 && h < 21) tariff[h] = state.peakPrice;
     else if (h < 6) tariff[h] = state.offpeakPrice;
     // Mid hours keep preset values scaled between off-peak and peak
-    else if (h < 16) tariff[h] = state.offpeakPrice + (state.peakPrice - state.offpeakPrice) * 0.3;
     else tariff[h] = state.offpeakPrice + (state.peakPrice - state.offpeakPrice) * 0.3;
   }
   state.customTariff = tariff;
