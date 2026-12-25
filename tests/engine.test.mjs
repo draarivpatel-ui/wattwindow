@@ -214,7 +214,7 @@ describe('appliance constants', () => {
     assert.equal(d.baselineStart, 19);
     assert.equal(l.baselineStart, 17);
     assert.equal(w.baselineStart, 17);
-    assert.equal(p.baselineStart, 12);
+    assert.equal(p.baselineStart, 11);
   });
 });
 
@@ -675,6 +675,65 @@ describe('validateSchedule', () => {
     const corrupted = rows.map((r) => ({ ...r, evKW: 0 }));
     const violations = validateSchedule(corrupted, ds);
     assert.ok(violations.some((v) => v.includes('EV') || v.includes('ev')));
+  });
+
+  test('detects impossible flat SoC trajectory (constant 50% with nonzero charge)', () => {
+    const ds = buildDataset('winter_weekday');
+    const { rows } = optimize(ds);
+    // Corrupt: set all SoC to 50% (flat) but leave charge/discharge nonzero.
+    // A flat SoC with nonzero charge/discharge violates round-trip physics.
+    const corrupted = rows.map((r) => ({ ...r, batterySocPct: 50 }));
+    // Ensure at least one hour has nonzero charge or discharge
+    corrupted[12].batteryChargeKW = 2.0;
+    corrupted[12].batteryDischargeKW = 0;
+    const violations = validateSchedule(corrupted, ds);
+    assert.ok(
+      violations.some((v) => v.includes('SoC trajectory')),
+      `Expected SoC trajectory violation, got: ${violations.join('; ')}`
+    );
+  });
+
+  test('valid optimized schedule passes SoC trajectory check', () => {
+    for (const presetId of PRESET_ORDER) {
+      const ds = buildDataset(presetId);
+      const { rows } = optimize(ds);
+      const violations = validateSchedule(rows, ds);
+      const socViolations = violations.filter((v) => v.includes('SoC trajectory'));
+      assert.equal(socViolations.length, 0, `${presetId}: ${socViolations.join('; ')}`);
+    }
+  });
+
+  test('EV charging at hour 7 triggers window violation (half-open [17,31))', () => {
+    const ds = buildDataset('winter_weekday');
+    const { rows } = optimize(ds);
+    // Corrupt: add 7.2 kW EV charging at hour 7 (outside half-open window)
+    const corrupted = rows.map((r) => ({ ...r }));
+    corrupted[7].evKW = 7.2;
+    // Fix energy balance for hour 7 by adding import
+    corrupted[7].gridImportKW += 7.2;
+    const violations = validateSchedule(corrupted, ds);
+    assert.ok(
+      violations.some((v) => v.includes('EV') && v.includes('hour 7') && v.includes('outside allowed window')),
+      `Expected EV hour-7 window violation, got: ${violations.join('; ')}`
+    );
+  });
+
+  test('EV charging at hour 6 is within window (half-open [17,31) includes 0..6)', () => {
+    const ds = buildDataset('winter_weekday');
+    const { rows } = optimize(ds);
+    // Hour 6 should be valid (0..6 are in [17, 31) wrap-around)
+    const corrupted = rows.map((r) => ({ ...r }));
+    // Clear all EV, then put 7.2 at hour 6 only, and enough elsewhere to meet target
+    for (let h = 0; h < 24; h++) corrupted[h].evKW = 0;
+    // Put charging at hours 17-23 and 0-6 to meet 40 kWh target
+    // 7.2 kW * 6 hours = 43.2 kWh, enough
+    for (let h = 0; h < 6; h++) {
+      corrupted[h].evKW = 7.2;
+      corrupted[h].gridImportKW += 7.2;
+    }
+    const violations = validateSchedule(corrupted, ds);
+    const evWindowViolations = violations.filter((v) => v.includes('EV') && v.includes('outside allowed window'));
+    assert.equal(evWindowViolations.length, 0, `Hour 0-5 should be in window: ${evWindowViolations.join('; ')}`);
   });
 });
 

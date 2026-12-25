@@ -138,15 +138,6 @@ export function solveFlows(placements, dataset) {
     }
   }
 
-  // Step C: grid charge during cheapest hours (only if it enables later discharge savings)
-  // We charge from grid only when the cheapest hours are significantly cheaper
-  // than the peak hours where we'll discharge. To keep it simple and avoid
-  // arbitrage concerns, we only grid-charge when lambda is low and price spread is large.
-  const sortedByPriceAsc = [...Array(HOURS).keys()].sort((a, b) => {
-    if (Math.abs(effPrice[a] - effPrice[b]) > 1e-12) return effPrice[a] - effPrice[b];
-    return a - b;
-  });
-
   // Now simulate the full day hour by hour with all commands
   socKWh = (bat.initialSocPct / 100) * cap;
   for (let h = 0; h < HOURS; h++) {
@@ -338,7 +329,8 @@ function allocateEV(p, dataset) {
     effPrice[h] = dataset.tariff[h] + lambda * dataset.carbon[h];
   }
 
-  // Allowed hours for EV (wrap-around window 17:00..07:00)
+  // Allowed hours for EV. Windows use half-open [start, end) semantics.
+  // Wrap-around window [17, 31) means hours 17..23 and 0..6 (hour 7 excluded).
   const allowedHours = [];
   for (const [ws, we] of ev.windows) {
     if (we > 24) {
@@ -456,10 +448,6 @@ export function optimize(dataset) {
 
   // Step 4: validate
   const violations = validateSchedule(rows, dataset);
-  if (violations.length > 0) {
-    // Log but don't throw - the optimizer does its best
-    // In practice our greedy + improvement should always produce valid schedules
-  }
 
   const telemetry = computeTelemetry(rows, dataset);
 
@@ -494,4 +482,56 @@ export function compare(dataset) {
   const baseline = evaluateBaseline(dataset);
   const optimized = optimize(dataset);
   return { baseline, optimized, dataset };
+}
+
+// ---------------------------------------------------------------------------
+// Forecast-vs-Oracle evaluation (honest ML assessment on ACTUALS)
+// ---------------------------------------------------------------------------
+
+// Evaluate an ML-forecast-planned schedule against realized actuals.
+// This is the honest comparison: the ML model plans using only its forecast,
+// then the resulting schedule is evaluated against what actually happened.
+//
+// Process:
+// 1. Build forecastDataset (solar/carbon replaced by ML forecast) for PLANNING only
+// 2. optimize(forecastDataset) -> mlPlan.placements (the schedule the ML would choose)
+// 3. solveFlows(mlPlan.placements, actualDataset) -> realized flows on ACTUALS
+// 4. optimize(actualDataset) -> oracle (perfect foresight baseline)
+//
+// Returns { oracle, mlPlanned, mlRealized, forecastDataset } where:
+// - oracle: optimize() result on actualDataset (perfect foresight)
+// - mlPlanned: optimize() result on forecastDataset (what ML thought would happen)
+// - mlRealized: mlPlan.placements evaluated on actualDataset (what really happened)
+// - forecastDataset: the forecast dataset used for planning
+export function evaluateForecastVsOracle(actualDataset, mlForecast) {
+  // Build forecast dataset for PLANNING only.
+  // Solar and carbon are replaced by the ML forecast; everything else
+  // (tariff, appliances, battery, EV target) stays identical to actuals.
+  const forecastDataset = {
+    ...actualDataset,
+    solar: [...mlForecast.solarForecast],
+    carbon: [...mlForecast.carbonForecast],
+  };
+
+  // Plan on the forecast (this is what the ML-driven scheduler would do)
+  const mlPlanned = optimize(forecastDataset);
+
+  // Evaluate the ML-planned placements against REALIZED ACTUALS.
+  // The placements are fixed; only the flows (battery/grid) are re-solved
+  // using actual solar and carbon.
+  const mlRealizedRows = solveFlows(mlPlanned.placements, actualDataset);
+  const mlRealizedViolations = validateSchedule(mlRealizedRows, actualDataset);
+  const mlRealizedTelemetry = computeTelemetry(mlRealizedRows, actualDataset);
+  const mlRealized = {
+    rows: mlRealizedRows,
+    placements: mlPlanned.placements,
+    telemetry: mlRealizedTelemetry,
+    violations: mlRealizedViolations,
+    objective: objectiveValue(mlRealizedRows, actualDataset),
+  };
+
+  // Oracle: perfect foresight (plan AND evaluate on actuals)
+  const oracle = optimize(actualDataset);
+
+  return { oracle, mlPlanned, mlRealized, forecastDataset };
 }

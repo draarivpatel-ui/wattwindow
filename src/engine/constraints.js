@@ -66,6 +66,28 @@ export function validateSchedule(schedule, dataset) {
     if (row.gridExportKW < -TOLERANCE) violations.push(`hour ${h}: negative export`);
   }
 
+  // SoC trajectory consistency: soc_h must equal soc_{h-1} + charge_h * etaC
+  // - discharge_h / etaD (clamped to [0, cap]), starting from initialSoc.
+  // Tolerance 1e-3 kWh to allow for floating-point accumulation.
+  {
+    const cap = bat.capacityKWh;
+    const etaC = bat.etaC;
+    const etaD = bat.etaD;
+    let expectedSocKWh = (bat.initialSocPct / 100) * cap;
+    for (let h = 0; h < HOURS; h++) {
+      const row = schedule[h];
+      if (!row) continue;
+      expectedSocKWh += row.batteryChargeKW * etaC - row.batteryDischargeKW / etaD;
+      expectedSocKWh = Math.max(0, Math.min(cap, expectedSocKWh));
+      const actualSocKWh = (row.batterySocPct / 100) * cap;
+      if (Math.abs(actualSocKWh - expectedSocKWh) > 1e-3) {
+        violations.push(
+          `hour ${h}: SoC trajectory mismatch: expected ${((expectedSocKWh / cap) * 100).toFixed(2)}%, got ${row.batterySocPct.toFixed(2)}%`
+        );
+      }
+    }
+  }
+
   // Appliance window checks
   for (const app of dataset.appliances) {
     const key = app.id + 'KW';
@@ -98,32 +120,31 @@ export function validateSchedule(schedule, dataset) {
         }
       }
     } else if (app.type === 'splittable') {
-      // EV: check per-hour cap and total energy by deadline
-      let cumulative = 0;
+      // EV: check per-hour cap and total energy by deadline.
+      // Windows use half-open [start, end) semantics throughout.
       for (let h = 0; h < HOURS; h++) {
         const val = schedule[h][powerKey] || 0;
         if (val > app.maxKW + TOLERANCE) {
           violations.push(`${app.name}: hour ${h} power ${val.toFixed(3)} kW exceeds ${app.maxKW} kW cap`);
         }
-        // Check hour is within allowed window (wrap-around aware)
+        // Check hour is within allowed window (wrap-around aware, half-open).
+        // [17, 31) means hours 17..23 and 0..6; hour 7 is EXCLUDED.
         const inWindow = app.windows.some(([ws, we]) => {
           if (we > 24) {
-            // wrap-around window like [17, 31] meaning 17:00..07:00
-            return h >= ws || h <= we - 24;
+            return h >= ws || h < we - 24;
           }
           return h >= ws && h < we;
         });
         if (val > TOLERANCE && !inWindow) {
           violations.push(`${app.name}: charging at hour ${h} outside allowed window`);
         }
-        cumulative += val;
       }
       const target = dataset.evTargetKWh !== undefined ? dataset.evTargetKWh : app.energyKWh;
-      // Energy delivered by deadline hour (07:00 = hour index 7)
+      // Energy delivered by deadline hour (07:00 = hour index 7, exclusive).
+      // Half-open [17, 31) window: hours 17..23 and 0..6 count; hour 7 does not.
       let byDeadline = 0;
       for (let h = 0; h < HOURS; h++) {
         const hi = hourIndex(h);
-        // Hours 17..23 and 0..6 count toward the 07:00 deadline
         if (hi >= 17 || hi < 7) {
           byDeadline += schedule[h][powerKey] || 0;
         }

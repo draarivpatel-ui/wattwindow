@@ -157,6 +157,7 @@ export class RidgeRegression {
 // Features: hour Fourier harmonics (4 orders), cloud cover, temperature,
 // clear-sky elevation proxy, weekday/weekend proxy, lagged irradiance,
 // time-of-day bucket indicators for step-change capture.
+// All inputs must be available at forecast time (no realized actuals).
 export function buildFeatures(hour, context) {
   const h = hour;
   const angle = (2 * Math.PI * h) / 24;
@@ -167,6 +168,13 @@ export function buildFeatures(hour, context) {
 
   // Clear-sky elevation proxy: sinusoidal peaking at solar noon (hour 13)
   const elevationProxy = Math.max(0, Math.sin((Math.PI * (h - 6)) / 12));
+
+  // Nonlinear cloud transmittance proxy: matches physical behavior where
+  // thin clouds attenuate less than thick clouds (exponential-ish decay)
+  const cloudTransmittance = 1 - 0.75 * Math.pow(cloud, 1.35);
+
+  // Temperature derating proxy: panel efficiency drops above 25C
+  const tempDerating = 1 - 0.004 * Math.max(0, temp - 25);
 
   // Time-of-day bucket indicators (1-hot style) to capture step changes
   const isNight = h < 6 ? 1 : 0;
@@ -189,7 +197,8 @@ export function buildFeatures(hour, context) {
     elevationProxy,
     isWeekend,
     laggedIrr / 5, // normalized lagged irradiance
-    cloud * elevationProxy, // interaction: cloud dims solar elevation effect
+    cloudTransmittance * elevationProxy, // nonlinear cloud x elevation interaction
+    tempDerating, // panel temperature derating factor
     isNight,
     isMorning,
     isMidday,
@@ -200,11 +209,44 @@ export function buildFeatures(hour, context) {
 }
 
 // ---------------------------------------------------------------------------
-// Synthetic dataset generation (seeded, deterministic)
+// Forecast context builder (pure, zero leakage)
+// ---------------------------------------------------------------------------
+
+// Build a forecast-time context provider from a preset's weatherForecast.
+// CRITICAL: This function must NEVER read preset.solar or preset.carbon.
+// It only reads preset.weatherForecast (day-ahead NWP-style forecast data)
+// and preset.id. Unit tests verify this by passing a preset with
+// solar: null and carbon: null and confirming identical output.
+//
+// Returns { contextProvider, initialLaggedIrradiance } where:
+// - contextProvider(h) -> { cloudCover, temperature, isWeekend }
+//   (NO laggedIrradiance: that comes from the model's own recursive predictions)
+// - initialLaggedIrradiance: previous day's evening solar (last-known observation)
+export function buildPresetForecastContext(preset) {
+  const wf = preset.weatherForecast;
+  if (!wf) {
+    throw new Error('Preset missing weatherForecast: ' + (preset.id || 'unknown'));
+  }
+  const contextProvider = (h) => ({
+    cloudCover: wf.cloudCover[h],
+    temperature: wf.temperature[h],
+    isWeekend: wf.isWeekend,
+  });
+  return {
+    contextProvider,
+    initialLaggedIrradiance: wf.prevDayEveningSolar,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Synthetic dataset generation (seeded, deterministic, realistic)
 // ---------------------------------------------------------------------------
 
 // Generate 60 days of synthetic hourly weather + solar + carbon data.
-// Returns { train: {X_solar, y_solar, X_carbon, y_carbon}, test: {...}, days: [...] }
+// Includes realistic nonlinearities: cloud transmittance (1 - 0.75*cloud^1.35),
+// temperature panel derating, stochastic passing clouds, non-linear duck-curve
+// peaker ramps, and forecast-vs-actual cloud uncertainty.
+// Returns { train: {X, ySolar, yCarbon}, test: {...}, trainDays, testDays, allDays }
 export function generateSyntheticDataset(seed = 12025) {
   const rng = mulberry32(seed);
   const days = [];
@@ -215,50 +257,89 @@ export function generateSyntheticDataset(seed = 12025) {
     const baseTemp = 5 + 15 * Math.sin(seasonPhase); // 5C to 20C
     const isWeekend = day % 7 === 5 || day % 7 === 6;
 
-    // Weather for the day
-    const cloudBase = 0.2 + 0.5 * rng();
+    // "True" weather for the day (what actually happens)
+    const trueCloudBase = 0.15 + 0.55 * rng();
     const tempNoise = (rng() - 0.5) * 6;
 
+    // Forecast weather: NWP day-ahead prediction with realistic error.
+    // Forecasts are smoothed, biased, and under-dispersed relative to actuals.
+    const forecastCloudBias = (rng() - 0.5) * 0.2; // systematic NWP bias
+    const forecastCloudBase = Math.max(0, Math.min(1, trueCloudBase + forecastCloudBias));
+    const forecastTempBias = (rng() - 0.5) * 3; // NWP temperature bias
+
     const hours = [];
-    let prevIrradiance = 0;
+    let prevActualIrradiance = 0;
 
     for (let h = 0; h < HOURS; h++) {
-      const cloudCover = Math.max(0, Math.min(1, cloudBase + (rng() - 0.5) * 0.3));
-      const temperature = baseTemp + tempNoise + 5 * Math.sin((2 * Math.PI * (h - 9)) / 24) + (rng() - 0.5) * 2;
+      // Actual cloud cover with stochastic passing clouds (10% chance per hour)
+      const passingCloud = rng() < 0.1 ? (rng() - 0.3) * 0.5 : 0;
+      const actualCloud = Math.max(0, Math.min(1, trueCloudBase + (rng() - 0.5) * 0.25 + passingCloud));
+
+      // Forecast cloud cover: smoother, with hour-level error that grows with lead time
+      const leadGrowth = 1 + h * 0.015;
+      const forecastCloud = Math.max(0, Math.min(1, forecastCloudBase + (rng() - 0.5) * 0.1 * leadGrowth));
+
+      // Temperature: diurnal cycle + noise
+      const diurnalTemp = 5 * Math.sin((2 * Math.PI * (h - 9)) / 24);
+      const actualTemp = baseTemp + tempNoise + diurnalTemp + (rng() - 0.5) * 2;
+      const forecastTemp = baseTemp + tempNoise * 0.6 + forecastTempBias + diurnalTemp + (rng() - 0.5) * 1.5;
 
       // Clear-sky irradiance proxy (0-5 kW for a 5 kW array)
       const elevation = Math.max(0, Math.sin((Math.PI * (h - 6)) / 12));
       const clearSkyKW = 5.0 * elevation;
 
-      // Actual solar = clear sky * (1 - cloud cover) + noise
-      const solarKW = Math.max(0, clearSkyKW * (1 - cloudCover * 0.85) + (rng() - 0.5) * 0.3);
+      // Actual solar with realistic nonlinearities:
+      // 1. Nonlinear cloud transmittance: (1 - 0.75 * cloud^1.35)
+      // 2. Temperature panel derating above 25C
+      // 3. Stochastic diurnal ramp noise proportional to elevation
+      const cloudTransmittance = 1 - 0.75 * Math.pow(actualCloud, 1.35);
+      const tempDerating = 1 - 0.004 * Math.max(0, actualTemp - 25);
+      const rampNoise = (rng() - 0.5) * 0.2 * elevation;
+      const actualSolarKW = Math.max(0, clearSkyKW * cloudTransmittance * tempDerating + rampNoise);
 
-      // Grid carbon intensity: higher at peak hours, lower midday (solar on grid)
+      // Grid carbon intensity: non-linear duck curve with peaker ramps.
+      // Midday solar penetration suppresses carbon nonlinearly; evening
+      // peaker ramp is superlinear (peaker plants come online fast).
       let carbonBase;
-      if (h < 6) carbonBase = 0.35;
-      else if (h < 10) carbonBase = 0.40;
-      else if (h < 16) carbonBase = 0.25;
-      else if (h < 21) carbonBase = 0.55;
-      else carbonBase = 0.45;
-      // Cloud cover increases carbon (less renewable on grid)
-      const carbonKG = carbonBase + cloudCover * 0.1 + (rng() - 0.5) * 0.05;
+      if (h < 6) {
+        carbonBase = 0.35;
+      } else if (h < 10) {
+        carbonBase = 0.40;
+      } else if (h < 16) {
+        // Midday: solar penetration suppresses grid carbon (nonlinear)
+        const solarPenetration = Math.min(1, actualSolarKW / 5.0);
+        carbonBase = 0.42 - 0.20 * Math.pow(solarPenetration, 0.7);
+      } else if (h < 21) {
+        // Evening peak: duck-curve ramp, superlinear peaker deployment
+        const rampProgress = (h - 16) / 5; // 0 to 1 across 16-21
+        carbonBase = 0.28 + 0.38 * Math.pow(rampProgress, 1.6);
+      } else {
+        carbonBase = 0.45;
+      }
+      // Cloud cover increases carbon (less renewable on grid) + noise
+      const carbonKG = Math.max(0.05, carbonBase + actualCloud * 0.08 + (rng() - 0.5) * 0.04);
 
+      // Features use FORECAST weather (available at prediction time).
+      // laggedIrradiance uses ACTUAL previous hour (teacher forcing in training;
+      // recursive model predictions at inference time).
       const context = {
-        cloudCover,
-        temperature,
+        cloudCover: forecastCloud,
+        temperature: forecastTemp,
         isWeekend,
-        laggedIrradiance: prevIrradiance,
+        laggedIrradiance: prevActualIrradiance,
       };
 
       hours.push({
         hour: h,
-        context,
-        solarKW,
+        context, // forecast-available context (what the model sees)
+        actualCloud,
+        actualTemp,
+        solarKW: actualSolarKW,
         carbonKG,
         features: buildFeatures(h, context),
       });
 
-      prevIrradiance = solarKW;
+      prevActualIrradiance = actualSolarKW;
     }
 
     days.push({ day, isWeekend, hours });
@@ -318,13 +399,116 @@ export function computeMetrics(yTrue, yPred) {
   return { mae, rmse, r2 };
 }
 
-// Persistence baseline: predict hour h using hour h-1's actual value
-export function persistencePredict(yTrue) {
-  const pred = [yTrue[0]]; // first hour: use itself (or 0)
+// Persistence baseline: predict hour h using hour h-1's actual value.
+// initialValue is the last-known value before the series starts (e.g.,
+// previous day's final hour). This ensures zero leakage on element 0:
+// the model never sees yTrue[0] when predicting yTrue[0].
+export function persistencePredict(yTrue, initialValue = 0) {
+  const pred = [initialValue];
   for (let i = 1; i < yTrue.length; i++) {
     pred.push(yTrue[i - 1]);
   }
   return pred;
+}
+
+// ---------------------------------------------------------------------------
+// Next-24h forecast from trained models (recursive rollout)
+// ---------------------------------------------------------------------------
+
+// Given trained models and a context provider, forecast next 24 hours
+// using recursive rollout: laggedIrradiance at hour h comes ONLY from the
+// model's own prediction at h-1 (never from actuals). At h=0, the initial
+// lagged irradiance is the last-known observation (e.g., prevDayEveningSolar).
+//
+// contextProvider(hour) -> { cloudCover, temperature, isWeekend }
+//   (must NOT include laggedIrradiance; it is always set recursively)
+// initialLaggedIrradiance: last-known irradiance before hour 0 (default 0)
+export function forecastNext24h(solarModel, carbonModel, contextProvider, initialLaggedIrradiance = 0) {
+  const solarForecast = new Array(HOURS);
+  const carbonForecast = new Array(HOURS);
+  let prevIrr = initialLaggedIrradiance;
+
+  for (let h = 0; h < HOURS; h++) {
+    const ctx = contextProvider(h);
+    // laggedIrradiance is ALWAYS the model's own previous prediction,
+    // never actual data. This is the recursive deployment regime.
+    const features = buildFeatures(h, { ...ctx, laggedIrradiance: prevIrr });
+    solarForecast[h] = Math.max(0, solarModel.predictOne(features));
+    carbonForecast[h] = Math.max(0, carbonModel.predictOne(features));
+    prevIrr = solarForecast[h];
+  }
+
+  return { solarForecast, carbonForecast };
+}
+
+// ---------------------------------------------------------------------------
+// Recursive held-out evaluation (matches deployment regime exactly)
+// ---------------------------------------------------------------------------
+
+// Evaluate trained models on held-out test days using recursive 24-hour
+// rollout via forecastNext24h. For each test day, the context provider
+// supplies only forecast-available weather (cloudCover, temperature,
+// isWeekend). The initial lagged irradiance is the previous day's final
+// actual solar value (last-known observation at forecast issue time).
+//
+// Returns { solar: metrics, carbon: metrics, solarPred, carbonPred,
+//           solarTrue, carbonTrue, persistenceSolar, persistenceCarbon }
+export function evaluateRecursiveHeldOut(solarModel, carbonModel, data) {
+  const { testDays, allDays, trainDays } = data;
+
+  const solarPred = [];
+  const carbonPred = [];
+  const solarTrue = [];
+  const carbonTrue = [];
+
+  // Initial lagged irradiance: last train day's final hour actual solar
+  const lastTrainDay = trainDays[trainDays.length - 1];
+  let prevDayFinalSolar = lastTrainDay.hours[HOURS - 1].solarKW;
+  let prevDayFinalCarbon = lastTrainDay.hours[HOURS - 1].carbonKG;
+
+  // Persistence baseline arrays (1-hour-ahead persistence, zero leakage)
+  const persistenceSolarPred = [];
+  const persistenceCarbonPred = [];
+
+  for (const day of testDays) {
+    const contextProvider = (h) => {
+      const hr = day.hours[h];
+      return {
+        cloudCover: hr.context.cloudCover,
+        temperature: hr.context.temperature,
+        isWeekend: day.isWeekend,
+      };
+    };
+
+    const fc = forecastNext24h(solarModel, carbonModel, contextProvider, prevDayFinalSolar);
+
+    for (let h = 0; h < HOURS; h++) {
+      solarPred.push(fc.solarForecast[h]);
+      carbonPred.push(fc.carbonForecast[h]);
+      solarTrue.push(day.hours[h].solarKW);
+      carbonTrue.push(day.hours[h].carbonKG);
+
+      // Persistence: predict current hour from previous hour's ACTUAL value.
+      // At h=0, use previous day's final actual (zero leakage).
+      persistenceSolarPred.push(h === 0 ? prevDayFinalSolar : day.hours[h - 1].solarKW);
+      persistenceCarbonPred.push(h === 0 ? prevDayFinalCarbon : day.hours[h - 1].carbonKG);
+    }
+
+    // Update for next day: this day's final hour becomes the "previous day"
+    prevDayFinalSolar = day.hours[HOURS - 1].solarKW;
+    prevDayFinalCarbon = day.hours[HOURS - 1].carbonKG;
+  }
+
+  return {
+    solar: computeMetrics(solarTrue, solarPred),
+    carbon: computeMetrics(carbonTrue, carbonPred),
+    persistenceSolar: computeMetrics(solarTrue, persistenceSolarPred),
+    persistenceCarbon: computeMetrics(carbonTrue, persistenceCarbonPred),
+    solarPred,
+    carbonPred,
+    solarTrue,
+    carbonTrue,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -334,63 +518,39 @@ export function persistencePredict(yTrue) {
 export function trainForecaster(seed = 12025, alpha = 0.5) {
   const data = generateSyntheticDataset(seed);
 
-  // Solar model
+  // Solar model: trained on forecast-weather features -> actual solar targets
   const solarModel = new RidgeRegression(alpha);
   solarModel.fit(data.train.X, data.train.ySolar);
-  const solarPredTest = solarModel.predict(data.test.X);
-  const solarMetrics = computeMetrics(data.test.ySolar, solarPredTest);
-  const solarPersistence = persistencePredict(data.test.ySolar);
-  const solarPersistenceMetrics = computeMetrics(data.test.ySolar, solarPersistence);
 
-  // Carbon model
+  // Carbon model: trained on forecast-weather features -> actual carbon targets
   const carbonModel = new RidgeRegression(alpha);
   carbonModel.fit(data.train.X, data.train.yCarbon);
-  const carbonPredTest = carbonModel.predict(data.test.X);
-  const carbonMetrics = computeMetrics(data.test.yCarbon, carbonPredTest);
-  const carbonPersistence = persistencePredict(data.test.yCarbon);
-  const carbonPersistenceMetrics = computeMetrics(data.test.yCarbon, carbonPersistence);
+
+  // Held-out evaluation using RECURSIVE 24h rollout (matches deployment).
+  // This is NOT teacher-forced one-step-ahead; it is the exact regime
+  // used at runtime when forecasting the next 24 hours.
+  const recursive = evaluateRecursiveHeldOut(solarModel, carbonModel, data);
 
   return {
     solar: {
       model: solarModel,
-      metrics: solarMetrics,
-      persistenceMetrics: solarPersistenceMetrics,
-      testPredictions: solarPredTest,
-      testActuals: data.test.ySolar,
+      metrics: recursive.solar,
+      persistenceMetrics: recursive.persistenceSolar,
+      testPredictions: recursive.solarPred,
+      testActuals: recursive.solarTrue,
     },
     carbon: {
       model: carbonModel,
-      metrics: carbonMetrics,
-      persistenceMetrics: carbonPersistenceMetrics,
-      testPredictions: carbonPredTest,
-      testActuals: data.test.yCarbon,
+      metrics: recursive.carbon,
+      persistenceMetrics: recursive.persistenceCarbon,
+      testPredictions: recursive.carbonPred,
+      testActuals: recursive.carbonTrue,
     },
     data,
     alpha,
     seed,
     trainDays: 42,
     testDays: 18,
+    evaluationMode: 'recursive-24h-rollout',
   };
-}
-
-// ---------------------------------------------------------------------------
-// Next-24h forecast from trained models
-// ---------------------------------------------------------------------------
-
-// Given trained models and a context provider, forecast next 24 hours.
-// contextProvider(hour) -> { cloudCover, temperature, isWeekend, laggedIrradiance }
-export function forecastNext24h(solarModel, carbonModel, contextProvider) {
-  const solarForecast = new Array(HOURS);
-  const carbonForecast = new Array(HOURS);
-  let prevIrr = 0;
-
-  for (let h = 0; h < HOURS; h++) {
-    const ctx = contextProvider(h);
-    const features = buildFeatures(h, { ...ctx, laggedIrradiance: prevIrr });
-    solarForecast[h] = Math.max(0, solarModel.predictOne(features));
-    carbonForecast[h] = Math.max(0, carbonModel.predictOne(features));
-    prevIrr = solarForecast[h];
-  }
-
-  return { solarForecast, carbonForecast };
 }

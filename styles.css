@@ -108,6 +108,19 @@ body {
   left: 0;
 }
 
+/* Screen-reader-only utility for live region announcements */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* Header */
 .app-header {
   background: var(--bg-elevated);
@@ -143,10 +156,6 @@ body {
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1.2;
-}
-.tagline {
-  font-size: 0.8rem;
-  color: var(--text-muted);
 }
 .header-controls {
   display: flex;
@@ -385,6 +394,11 @@ body {
 }
 .grid-cell.has-block:active {
   cursor: grabbing;
+}
+.grid-cell.has-block:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  z-index: 1;
 }
 .grid-cell .block-fill {
   position: absolute;

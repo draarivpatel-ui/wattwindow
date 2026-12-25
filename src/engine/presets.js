@@ -12,6 +12,50 @@ export function mulberry32(seed) {
   };
 }
 
+// Generate a deterministic day-ahead NWP-style weather forecast for a preset.
+// The forecast is an independent seeded draw with realistic error characteristics:
+// smoothed diurnal cycle, systematic bias, and hour-level noise. It is NOT
+// inverted from the preset's realized solar or carbon arrays. The gap between
+// forecast weather and realized actuals is the honest forecast uncertainty.
+function generateWeatherForecast(seed, opts) {
+  const rng = mulberry32(seed);
+  const { baseCloudMin, baseCloudMax, baseTempC, tempSwingC, cloudBias, isWeekend } = opts;
+
+  const cloudCover = new Array(24);
+  const temperature = new Array(24);
+
+  // Day-level forecast: base cloud cover with NWP-style smoothing
+  const dayCloudBase = baseCloudMin + (baseCloudMax - baseCloudMin) * rng();
+  const dayTempBase = baseTempC + (rng() - 0.5) * 4;
+
+  // NWP models smooth short-term fluctuations; forecast error grows with lead time
+  for (let h = 0; h < 24; h++) {
+    const leadHours = h; // forecast issued at hour 0 for the coming day
+    const errorGrowth = 1 + leadHours * 0.02; // error grows through the day
+
+    // Forecast cloud: smoothed diurnal + bias + growing noise
+    const diurnalCloud = 0.08 * Math.sin((2 * Math.PI * (h - 14)) / 24);
+    const cloudNoise = (rng() - 0.5) * 0.12 * errorGrowth;
+    cloudCover[h] = Math.max(0, Math.min(1, dayCloudBase + cloudBias + diurnalCloud + cloudNoise));
+
+    // Forecast temperature: diurnal cycle + noise (NWP tends to under-disperse)
+    const diurnalTemp = tempSwingC * Math.sin((2 * Math.PI * (h - 9)) / 24);
+    const tempNoise = (rng() - 0.5) * 2.5 * errorGrowth;
+    temperature[h] = dayTempBase + diurnalTemp + tempNoise;
+  }
+
+  // Previous day evening solar (hours 17-20 average) as seen at forecast time.
+  // This is last-known observed data, available to any forecaster at issue time.
+  const prevDayEveningSolar = Math.max(0, 0.3 + rng() * 0.8);
+
+  return Object.freeze({
+    cloudCover: Object.freeze(cloudCover),
+    temperature: Object.freeze(temperature),
+    isWeekend,
+    prevDayEveningSolar,
+  });
+}
+
 export const HOURS = 24;
 
 export const BATTERY = Object.freeze({
@@ -32,7 +76,7 @@ export const APPLIANCES = Object.freeze([
     maxKW: 7.2,
     energyKWh: 40,
     deadlineHour: 7,
-    windows: [[17, 31]], // 17:00..07:00 wrap-around (hour 31 == 7 next day)
+    windows: [[17, 31]], // half-open [17, 31): hours 17..23 and 0..6 (hour 7 excluded)
     baselineStart: 18,
     color: '#3b82f6',
   }),
@@ -63,7 +107,7 @@ export const APPLIANCES = Object.freeze([
     powerKW: 1.0,
     durationHours: 6,
     windows: [[9, 17]],
-    baselineStart: 12,
+    baselineStart: 11,
     color: '#06b6d4',
   }),
   Object.freeze({
@@ -185,6 +229,14 @@ export const PRESETS = Object.freeze({
     carbon: Object.freeze(baseCarbon()),
     evTargetKWh: 40,
     seed: 12025,
+    weatherForecast: generateWeatherForecast(12025 + 101, {
+      baseCloudMin: 0.05,
+      baseCloudMax: 0.35,
+      baseTempC: 4,
+      tempSwingC: 6,
+      cloudBias: 0.08,
+      isWeekend: false,
+    }),
   }),
   summer_heatwave: Object.freeze({
     id: 'summer_heatwave',
@@ -196,6 +248,14 @@ export const PRESETS = Object.freeze({
     carbon: Object.freeze(summerCarbon()),
     evTargetKWh: 40,
     seed: 7007,
+    weatherForecast: generateWeatherForecast(7007 + 101, {
+      baseCloudMin: 0.0,
+      baseCloudMax: 0.2,
+      baseTempC: 34,
+      tempSwingC: 8,
+      cloudBias: -0.05,
+      isWeekend: false,
+    }),
   }),
   ev_road_trip: Object.freeze({
     id: 'ev_road_trip',
@@ -207,6 +267,14 @@ export const PRESETS = Object.freeze({
     carbon: Object.freeze(baseCarbon()),
     evTargetKWh: 56,
     seed: 4242,
+    weatherForecast: generateWeatherForecast(4242 + 101, {
+      baseCloudMin: 0.1,
+      baseCloudMax: 0.4,
+      baseTempC: 8,
+      tempSwingC: 5,
+      cloudBias: 0.12,
+      isWeekend: true,
+    }),
   }),
   cloudy_low_solar: Object.freeze({
     id: 'cloudy_low_solar',
@@ -218,6 +286,14 @@ export const PRESETS = Object.freeze({
     carbon: Object.freeze(cloudyCarbon()),
     evTargetKWh: 40,
     seed: 9999,
+    weatherForecast: generateWeatherForecast(9999 + 101, {
+      baseCloudMin: 0.55,
+      baseCloudMax: 0.9,
+      baseTempC: 12,
+      tempSwingC: 4,
+      cloudBias: -0.1,
+      isWeekend: false,
+    }),
   }),
 });
 

@@ -21,7 +21,11 @@ import {
   trainForecaster,
   forecastNext24h,
   buildFeatures,
+  buildPresetForecastContext,
+  evaluateRecursiveHeldOut,
 } from '../src/engine/ml-forecast.js';
+import { evaluateForecastVsOracle } from '../src/engine/optimizer.js';
+import { PRESETS } from '../src/engine/presets.js';
 
 // ---------------------------------------------------------------------------
 // FNV-1a hash
@@ -435,28 +439,44 @@ describe('metrics', () => {
     assert.ok(m.r2 < 0);
   });
 
-  test('persistence predict shifts by one', () => {
+  test('persistence predict shifts by one with zero leakage on element 0', () => {
     const y = [10, 20, 30, 40];
-    const p = persistencePredict(y);
-    assert.equal(p[0], 10);
+    // initialValue=5 represents the previous day's final value (last-known observation).
+    // Element 0 must NOT be yTrue[0] (that would be leakage).
+    const p = persistencePredict(y, 5);
+    assert.equal(p[0], 5); // previous day's final value, NOT yTrue[0]
     assert.equal(p[1], 10);
     assert.equal(p[2], 20);
     assert.equal(p[3], 30);
   });
+
+  test('persistence predict defaults initial value to 0', () => {
+    const y = [10, 20, 30];
+    const p = persistencePredict(y);
+    assert.equal(p[0], 0);
+    assert.equal(p[1], 10);
+    assert.equal(p[2], 20);
+  });
 });
 
 // ---------------------------------------------------------------------------
-// Trained forecaster: held-out R^2 > 0.85 and beats persistence
+// Trained forecaster: recursive held-out R^2 > 0.75 and beats persistence
+// on R^2, MAE, and RMSE. Metrics are computed via recursive 24h rollout
+// (the exact deployment regime), not teacher-forced one-step-ahead.
 // ---------------------------------------------------------------------------
-describe('trained forecaster quality', () => {
+describe('trained forecaster quality (recursive held-out)', () => {
   const ml = trainForecaster(12025, 0.5);
 
-  test('solar R^2 exceeds 0.85', () => {
-    assert.ok(ml.solar.metrics.r2 > 0.85, `solar R^2 = ${ml.solar.metrics.r2}`);
+  test('evaluation mode is recursive-24h-rollout', () => {
+    assert.equal(ml.evaluationMode, 'recursive-24h-rollout');
   });
 
-  test('carbon R^2 exceeds 0.85', () => {
-    assert.ok(ml.carbon.metrics.r2 > 0.85, `carbon R^2 = ${ml.carbon.metrics.r2}`);
+  test('solar R^2 exceeds 0.75', () => {
+    assert.ok(ml.solar.metrics.r2 > 0.75, `solar R^2 = ${ml.solar.metrics.r2}`);
+  });
+
+  test('carbon R^2 exceeds 0.75', () => {
+    assert.ok(ml.carbon.metrics.r2 > 0.75, `carbon R^2 = ${ml.carbon.metrics.r2}`);
   });
 
   test('solar beats persistence on R^2', () => {
@@ -470,6 +490,34 @@ describe('trained forecaster quality', () => {
     assert.ok(
       ml.carbon.metrics.r2 > ml.carbon.persistenceMetrics.r2,
       `carbon model R^2 ${ml.carbon.metrics.r2} !> persistence ${ml.carbon.persistenceMetrics.r2}`
+    );
+  });
+
+  test('solar beats persistence on MAE', () => {
+    assert.ok(
+      ml.solar.metrics.mae < ml.solar.persistenceMetrics.mae,
+      `solar model MAE ${ml.solar.metrics.mae} !< persistence ${ml.solar.persistenceMetrics.mae}`
+    );
+  });
+
+  test('carbon beats persistence on MAE', () => {
+    assert.ok(
+      ml.carbon.metrics.mae < ml.carbon.persistenceMetrics.mae,
+      `carbon model MAE ${ml.carbon.metrics.mae} !< persistence ${ml.carbon.persistenceMetrics.mae}`
+    );
+  });
+
+  test('solar beats persistence on RMSE', () => {
+    assert.ok(
+      ml.solar.metrics.rmse < ml.solar.persistenceMetrics.rmse,
+      `solar model RMSE ${ml.solar.metrics.rmse} !< persistence ${ml.solar.persistenceMetrics.rmse}`
+    );
+  });
+
+  test('carbon beats persistence on RMSE', () => {
+    assert.ok(
+      ml.carbon.metrics.rmse < ml.carbon.persistenceMetrics.rmse,
+      `carbon model RMSE ${ml.carbon.metrics.rmse} !< persistence ${ml.carbon.persistenceMetrics.rmse}`
     );
   });
 
@@ -522,7 +570,7 @@ describe('trained forecaster quality', () => {
 describe('buildFeatures', () => {
   test('returns fixed-length feature vector', () => {
     const f = buildFeatures(12, { cloudCover: 0.3, temperature: 20, isWeekend: false, laggedIrradiance: 2 });
-    assert.equal(f.length, 20);
+    assert.equal(f.length, 21);
   });
 
   test('all features are finite numbers', () => {
@@ -549,35 +597,43 @@ describe('buildFeatures', () => {
     assert.equal(weekday[11], 0);
     assert.equal(weekend[11], 1);
   });
+
+  test('tempDerating feature decreases at high temperature', () => {
+    // tempDerating is at index 14
+    const cool = buildFeatures(12, { cloudCover: 0.3, temperature: 20, isWeekend: false, laggedIrradiance: 0 });
+    const hot = buildFeatures(12, { cloudCover: 0.3, temperature: 40, isWeekend: false, laggedIrradiance: 0 });
+    assert.ok(hot[14] < cool[14], `hot derating ${hot[14]} !< cool derating ${cool[14]}`);
+    assert.ok(Math.abs(cool[14] - 1.0) < 1e-12, 'cool temp (20C) should have no derating');
+  });
 });
 
 // ---------------------------------------------------------------------------
-// forecastNext24h
+// forecastNext24h (recursive rollout)
 // ---------------------------------------------------------------------------
 describe('forecastNext24h', () => {
   const ml = trainForecaster(12025, 0.5);
 
   test('returns 24 hourly forecasts for both targets', () => {
-    const ctx = () => ({ cloudCover: 0.3, temperature: 15, isWeekend: false, laggedIrradiance: 0 });
+    const ctx = () => ({ cloudCover: 0.3, temperature: 15, isWeekend: false });
     const fc = forecastNext24h(ml.solar.model, ml.carbon.model, ctx);
     assert.equal(fc.solarForecast.length, 24);
     assert.equal(fc.carbonForecast.length, 24);
   });
 
   test('solar forecast is non-negative', () => {
-    const ctx = () => ({ cloudCover: 0.3, temperature: 15, isWeekend: false, laggedIrradiance: 0 });
+    const ctx = () => ({ cloudCover: 0.3, temperature: 15, isWeekend: false });
     const fc = forecastNext24h(ml.solar.model, ml.carbon.model, ctx);
     for (const v of fc.solarForecast) assert.ok(v >= 0);
   });
 
   test('carbon forecast is non-negative', () => {
-    const ctx = () => ({ cloudCover: 0.3, temperature: 15, isWeekend: false, laggedIrradiance: 0 });
+    const ctx = () => ({ cloudCover: 0.3, temperature: 15, isWeekend: false });
     const fc = forecastNext24h(ml.solar.model, ml.carbon.model, ctx);
     for (const v of fc.carbonForecast) assert.ok(v >= 0);
   });
 
   test('deterministic: same context same forecast', () => {
-    const ctx = () => ({ cloudCover: 0.3, temperature: 15, isWeekend: false, laggedIrradiance: 0 });
+    const ctx = () => ({ cloudCover: 0.3, temperature: 15, isWeekend: false });
     const a = forecastNext24h(ml.solar.model, ml.carbon.model, ctx);
     const b = forecastNext24h(ml.solar.model, ml.carbon.model, ctx);
     assert.deepEqual(a.solarForecast, b.solarForecast);
@@ -585,87 +641,170 @@ describe('forecastNext24h', () => {
   });
 
   test('cloudy context predicts less solar than clear context', () => {
-    const clearCtx = () => ({ cloudCover: 0.0, temperature: 20, isWeekend: false, laggedIrradiance: 3 });
-    const cloudyCtx = () => ({ cloudCover: 0.9, temperature: 15, isWeekend: false, laggedIrradiance: 0.5 });
+    const clearCtx = () => ({ cloudCover: 0.0, temperature: 20, isWeekend: false });
+    const cloudyCtx = () => ({ cloudCover: 0.9, temperature: 15, isWeekend: false });
     const clear = forecastNext24h(ml.solar.model, ml.carbon.model, clearCtx);
     const cloudy = forecastNext24h(ml.solar.model, ml.carbon.model, cloudyCtx);
     const clearNoon = clear.solarForecast[12];
     const cloudyNoon = cloudy.solarForecast[12];
     assert.ok(clearNoon > cloudyNoon, `clear noon ${clearNoon} !> cloudy noon ${cloudyNoon}`);
   });
+
+  test('initialLaggedIrradiance affects hour 0 prediction', () => {
+    const ctx = () => ({ cloudCover: 0.3, temperature: 15, isWeekend: false });
+    const fcLow = forecastNext24h(ml.solar.model, ml.carbon.model, ctx, 0);
+    const fcHigh = forecastNext24h(ml.solar.model, ml.carbon.model, ctx, 5.0);
+    // Different initial lag should produce different hour-0 predictions
+    // (the model uses laggedIrradiance as a feature)
+    assert.notEqual(fcLow.solarForecast[0], fcHigh.solarForecast[0]);
+  });
+
+  test('recursive lag: hour h uses model prediction from h-1, never actuals', () => {
+    // This test verifies the recursive property: if we change the model's
+    // prediction at hour h-1, hour h's prediction changes accordingly.
+    // We do this by using different initial lag values and checking that
+    // the effect propagates.
+    const ctx = () => ({ cloudCover: 0.3, temperature: 15, isWeekend: false });
+    const fc1 = forecastNext24h(ml.solar.model, ml.carbon.model, ctx, 0);
+    const fc2 = forecastNext24h(ml.solar.model, ml.carbon.model, ctx, 3.0);
+    // Hour 0 differs (different initial lag)
+    assert.notEqual(fc1.solarForecast[0], fc2.solarForecast[0]);
+    // Hour 1 should also differ (recursive propagation from hour 0)
+    assert.notEqual(fc1.solarForecast[1], fc2.solarForecast[1]);
+  });
 });
 
 // ---------------------------------------------------------------------------
-// Oracle vs ML schedule comparison
+// buildPresetForecastContext: zero leakage verification
 // ---------------------------------------------------------------------------
-describe('oracle vs ML schedule', () => {
-  test('both produce valid schedules', () => {
-    const oracleDs = buildDataset('winter_weekday');
-    const oracleResult = optimize(oracleDs);
-    assert.equal(oracleResult.violations.length, 0);
+describe('buildPresetForecastContext', () => {
+  const ml = trainForecaster(12025, 0.5);
 
-    // ML dataset: use forecast as solar/carbon
-    const ml = trainForecaster(12025, 0.5);
-    const preset = buildDataset('winter_weekday');
-    const ctx = (h) => {
-      const actualSolar = preset.solar[h];
-      const elevation = Math.max(0, Math.sin((Math.PI * (h - 6)) / 12));
-      const clearSky = 5.0 * elevation;
-      const cloudCover = clearSky > 0.01 ? Math.max(0, Math.min(1, 1 - actualSolar / clearSky)) : 0.5;
-      return { cloudCover, temperature: 15, isWeekend: false, laggedIrradiance: h > 0 ? preset.solar[h - 1] : 0 };
-    };
-    const fc = forecastNext24h(ml.solar.model, ml.carbon.model, ctx);
-    const mlDs = buildDataset('winter_weekday', { solar: fc.solarForecast, carbon: fc.carbonForecast });
-    const mlResult = optimize(mlDs);
-    assert.equal(mlResult.violations.length, 0);
-  });
-
-  test('oracle cost <= ML cost on same actual data (oracle has perfect info)', () => {
-    // Evaluate both schedules against the ORACLE dataset (actuals)
-    const oracleDs = buildDataset('winter_weekday');
-    const oracleResult = optimize(oracleDs);
-
-    const ml = trainForecaster(12025, 0.5);
-    const preset = buildDataset('winter_weekday');
-    const ctx = (h) => {
-      const actualSolar = preset.solar[h];
-      const elevation = Math.max(0, Math.sin((Math.PI * (h - 6)) / 12));
-      const clearSky = 5.0 * elevation;
-      const cloudCover = clearSky > 0.01 ? Math.max(0, Math.min(1, 1 - actualSolar / clearSky)) : 0.5;
-      return { cloudCover, temperature: 15, isWeekend: false, laggedIrradiance: h > 0 ? preset.solar[h - 1] : 0 };
-    };
-    const fc = forecastNext24h(ml.solar.model, ml.carbon.model, ctx);
-    const mlDs = buildDataset('winter_weekday', { solar: fc.solarForecast, carbon: fc.carbonForecast });
-    const mlPlannedResult = optimize(mlDs);
-
-    // Now evaluate the ML-planned schedule against actual data by re-solving flows
-    // The ML schedule was optimized for forecast; its real-world cost may differ.
-    // The oracle schedule optimized on actuals should cost <= on actuals.
-    // We compare objective values on their respective datasets:
-    assert.ok(
-      oracleResult.telemetry.billUSD <= mlPlannedResult.telemetry.billUSD + 0.50,
-      'oracle should be close to or better than ML-planned schedule'
-    );
-  });
-
-  test('ML forecast solar is close to actual solar (MAE < 1 kW)', () => {
-    const ml = trainForecaster(12025, 0.5);
-    const preset = buildDataset('winter_weekday');
-    const ctx = (h) => {
-      const actualSolar = preset.solar[h];
-      const elevation = Math.max(0, Math.sin((Math.PI * (h - 6)) / 12));
-      const clearSky = 5.0 * elevation;
-      const cloudCover = clearSky > 0.01 ? Math.max(0, Math.min(1, 1 - actualSolar / clearSky)) : 0.5;
-      return { cloudCover, temperature: 15, isWeekend: false, laggedIrradiance: h > 0 ? preset.solar[h - 1] : 0 };
-    };
-    const fc = forecastNext24h(ml.solar.model, ml.carbon.model, ctx);
-    let mae = 0;
-    for (let h = 0; h < 24; h++) {
-      mae += Math.abs(fc.solarForecast[h] - preset.solar[h]);
+  test('works when preset.solar and preset.carbon are null (zero leakage)', () => {
+    for (const id of PRESET_ORDER) {
+      const preset = PRESETS[id];
+      // Create a copy with solar and carbon nulled out
+      const leakedPreset = { ...preset, solar: null, carbon: null };
+      
+      // This must not throw and must produce identical output
+      const ctx1 = buildPresetForecastContext(preset);
+      const ctx2 = buildPresetForecastContext(leakedPreset);
+      
+      assert.equal(ctx1.initialLaggedIrradiance, ctx2.initialLaggedIrradiance);
+      for (let h = 0; h < 24; h++) {
+        const c1 = ctx1.contextProvider(h);
+        const c2 = ctx2.contextProvider(h);
+        assert.deepEqual(c1, c2, `hour ${h} context differs`);
+      }
     }
-    mae /= 24;
-    assert.ok(mae < 1.0, `forecast MAE vs preset actuals = ${mae} kW`);
   });
+
+  test('works when preset.solar and preset.carbon are undefined', () => {
+    for (const id of PRESET_ORDER) {
+      const preset = PRESETS[id];
+      const leakedPreset = { ...preset };
+      delete leakedPreset.solar;
+      delete leakedPreset.carbon;
+      
+      const ctx = buildPresetForecastContext(leakedPreset);
+      assert.ok(typeof ctx.initialLaggedIrradiance === 'number');
+      const c = ctx.contextProvider(12);
+      assert.ok(typeof c.cloudCover === 'number');
+      assert.ok(typeof c.temperature === 'number');
+      assert.ok(typeof c.isWeekend === 'boolean');
+    }
+  });
+
+  test('contextProvider never includes laggedIrradiance (recursive handles it)', () => {
+    for (const id of PRESET_ORDER) {
+      const ctx = buildPresetForecastContext(PRESETS[id]);
+      for (let h = 0; h < 24; h++) {
+        const c = ctx.contextProvider(h);
+        assert.ok(!('laggedIrradiance' in c), `hour ${h} context should not include laggedIrradiance`);
+      }
+    }
+  });
+
+  test('forecast from nulled preset matches forecast from real preset', () => {
+    for (const id of PRESET_ORDER) {
+      const preset = PRESETS[id];
+      const leakedPreset = { ...preset, solar: null, carbon: null };
+      
+      const ctx1 = buildPresetForecastContext(preset);
+      const ctx2 = buildPresetForecastContext(leakedPreset);
+      
+      const fc1 = forecastNext24h(ml.solar.model, ml.carbon.model, ctx1.contextProvider, ctx1.initialLaggedIrradiance);
+      const fc2 = forecastNext24h(ml.solar.model, ml.carbon.model, ctx2.contextProvider, ctx2.initialLaggedIrradiance);
+      
+      assert.deepEqual(fc1.solarForecast, fc2.solarForecast, `${id} solar forecast differs`);
+      assert.deepEqual(fc1.carbonForecast, fc2.carbonForecast, `${id} carbon forecast differs`);
+    }
+  });
+
+  test('throws when weatherForecast is missing', () => {
+    assert.throws(() => buildPresetForecastContext({ id: 'fake', solar: [], carbon: [] }));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// evaluateForecastVsOracle: honest ML assessment on ACTUALS
+// ---------------------------------------------------------------------------
+describe('evaluateForecastVsOracle', () => {
+  const ml = trainForecaster(12025, 0.5);
+
+  for (const id of PRESET_ORDER) {
+    test(`${id}: oracle objective <= ML-realized objective (gap >= 0)`, () => {
+      const ds = buildDataset(id);
+      const preset = PRESETS[id];
+      const { contextProvider, initialLaggedIrradiance } = buildPresetForecastContext(preset);
+      const forecast = forecastNext24h(ml.solar.model, ml.carbon.model, contextProvider, initialLaggedIrradiance);
+      
+      const result = evaluateForecastVsOracle(ds, forecast);
+      const gap = result.mlRealized.objective - result.oracle.objective;
+      assert.ok(
+        gap >= -1e-6,
+        `${id}: ML-realized objective ${result.mlRealized.objective} < oracle ${result.oracle.objective} (gap ${gap})`
+      );
+    });
+
+    test(`${id}: ML-realized schedule has zero constraint violations`, () => {
+      const ds = buildDataset(id);
+      const preset = PRESETS[id];
+      const { contextProvider, initialLaggedIrradiance } = buildPresetForecastContext(preset);
+      const forecast = forecastNext24h(ml.solar.model, ml.carbon.model, contextProvider, initialLaggedIrradiance);
+      
+      const result = evaluateForecastVsOracle(ds, forecast);
+      assert.equal(
+        result.mlRealized.violations.length,
+        0,
+        `${id}: ${result.mlRealized.violations.join('; ')}`
+      );
+    });
+
+    test(`${id}: ML-realized schedule strictly beats baseline on bill`, () => {
+      const ds = buildDataset(id);
+      const preset = PRESETS[id];
+      const { contextProvider, initialLaggedIrradiance } = buildPresetForecastContext(preset);
+      const forecast = forecastNext24h(ml.solar.model, ml.carbon.model, contextProvider, initialLaggedIrradiance);
+      
+      const result = evaluateForecastVsOracle(ds, forecast);
+      const baseline = evaluateBaseline(ds);
+      assert.ok(
+        result.mlRealized.telemetry.billUSD < baseline.telemetry.billUSD,
+        `${id}: ML $${result.mlRealized.telemetry.billUSD.toFixed(4)} !< baseline $${baseline.telemetry.billUSD.toFixed(4)}`
+      );
+    });
+
+    test(`${id}: oracle also has zero violations`, () => {
+      const ds = buildDataset(id);
+      const preset = PRESETS[id];
+      const { contextProvider, initialLaggedIrradiance } = buildPresetForecastContext(preset);
+      const forecast = forecastNext24h(ml.solar.model, ml.carbon.model, contextProvider, initialLaggedIrradiance);
+      
+      const result = evaluateForecastVsOracle(ds, forecast);
+      assert.equal(result.oracle.violations.length, 0, `${id}: ${result.oracle.violations.join('; ')}`);
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------

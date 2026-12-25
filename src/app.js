@@ -5,8 +5,6 @@ import {
   PRESETS,
   PRESET_ORDER,
   DEFAULT_PRESET,
-  APPLIANCES,
-  HOURS,
   buildDataset,
   hourIndex,
 } from './engine/presets.js';
@@ -15,17 +13,15 @@ import {
   optimize,
   evaluateBaseline,
   solveFlows,
-  computeTelemetry,
   buildBaselinePlacements,
-  objectiveValue,
+  evaluateForecastVsOracle,
 } from './engine/optimizer.js';
-import { trainForecaster, forecastNext24h, buildFeatures } from './engine/ml-forecast.js';
+import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './engine/ml-forecast.js';
 import {
   scheduleToCSV,
   summaryToCSV,
   buildJSONReport,
   scheduleHash,
-  fnv1a32,
 } from './engine/export.js';
 
 // ---------------------------------------------------------------------------
@@ -33,17 +29,18 @@ import {
 // ---------------------------------------------------------------------------
 const state = {
   presetId: DEFAULT_PRESET,
-  dataset: null,
+  dataset: null, // ALWAYS the actuals dataset (never forecast-substituted)
   scheduleSource: 'oracle', // 'oracle' | 'ml'
   lambda: 0,
   peakPrice: 0.32,
   offpeakPrice: 0.08,
   placements: null, // current user-edited placements
   baselineResult: null,
-  optimizedResult: null,
+  optimizedResult: null, // what's displayed: oracle result or ML-realized result
   currentRows: null,
   mlModels: null,
   mlForecast: null, // { solarForecast, carbonForecast }
+  mlEvalResult: null, // { oracle, mlPlanned, mlRealized, forecastDataset } when scheduleSource==='ml'
   hash: '',
   demoStep: -1, // -1 = demo not active
   theme: 'light',
@@ -108,6 +105,9 @@ function trainMLModels() {
 }
 
 function registerServiceWorker() {
+  // Service workers require HTTP(S); they are unavailable on file://.
+  // The app itself also requires HTTP(S) because browsers block ES module
+  // imports over file://. Serve via any static server (e.g., python3 -m http.server).
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {
       // SW registration failure is non-fatal; app works without it
@@ -164,30 +164,30 @@ function selectPreset(id) {
 // ---------------------------------------------------------------------------
 // Core recompute pipeline
 // ---------------------------------------------------------------------------
+// Build the ACTUALS dataset. Solar and carbon are always the preset's realized
+// values. The ML forecast is NEVER substituted into this dataset; it is used
+// only for planning (via evaluateForecastVsOracle) and then evaluated on actuals.
 function currentDataset() {
-  const overrides = {
+  return buildDataset(state.presetId, {
     lambda: state.lambda,
     tariff: state.customTariff,
-  };
-
-  if (state.scheduleSource === 'ml' && state.mlForecast) {
-    overrides.solar = state.mlForecast.solarForecast;
-    overrides.carbon = state.mlForecast.carbonForecast;
-  }
-
-  return buildDataset(state.presetId, overrides);
+  });
 }
 
 function recomputeAll() {
+  // state.dataset is ALWAYS the actuals dataset
   state.dataset = currentDataset();
 
-  // Compute ML forecast if needed
+  // Compute ML forecast if in ML mode. Uses ONLY forecast-available weather
+  // (preset.weatherForecast), never preset.solar or preset.carbon.
   if (state.scheduleSource === 'ml' && state.mlModels) {
     computeMLForecast();
-    state.dataset = currentDataset(); // rebuild with forecast
+  } else {
+    state.mlForecast = null;
+    state.mlEvalResult = null;
   }
 
-  // Baseline
+  // Baseline (always evaluated on actuals)
   state.baselineResult = evaluateBaseline(state.dataset);
 
   // Current placements: start from baseline if none set
@@ -195,13 +195,21 @@ function recomputeAll() {
     state.placements = buildBaselinePlacements(state.dataset);
   }
 
-  // Solve flows for current placements
+  // Solve flows for current placements (on actuals)
   state.currentRows = solveFlows(state.placements, state.dataset);
 
-  // Optimized
-  state.optimizedResult = optimize(state.dataset);
+  // Optimized result
+  if (state.scheduleSource === 'ml' && state.mlForecast) {
+    // ML mode: plan on forecast, evaluate placements on ACTUALS.
+    // state.optimizedResult becomes the ML-realized result (honest assessment).
+    state.mlEvalResult = evaluateForecastVsOracle(state.dataset, state.mlForecast);
+    state.optimizedResult = state.mlEvalResult.mlRealized;
+  } else {
+    // Oracle mode: plan and evaluate on actuals (perfect foresight)
+    state.optimizedResult = optimize(state.dataset);
+  }
 
-  // Hash
+  // Hash (over the displayed/detailed schedule rows)
   state.hash = scheduleHash(state.optimizedResult.rows);
 
   // Render everything
@@ -216,26 +224,16 @@ function recomputeAll() {
 
 function computeMLForecast() {
   const preset = PRESETS[state.presetId];
-  const seed = preset.seed;
-  // Build a context provider from the preset's actual weather patterns
-  // We derive cloud cover from the ratio of actual solar to clear-sky
-  const contextProvider = (h) => {
-    const actualSolar = preset.solar[h];
-    const elevation = Math.max(0, Math.sin((Math.PI * (h - 6)) / 12));
-    const clearSky = 5.0 * elevation;
-    const cloudCover = clearSky > 0.01 ? Math.max(0, Math.min(1, 1 - actualSolar / clearSky)) : 0.5;
-    return {
-      cloudCover,
-      temperature: 15,
-      isWeekend: false,
-      laggedIrradiance: h > 0 ? preset.solar[h - 1] : 0,
-    };
-  };
+  // buildPresetForecastContext reads ONLY preset.weatherForecast.
+  // It never accesses preset.solar or preset.carbon (verified by unit tests
+  // that pass a preset with solar: null, carbon: null).
+  const { contextProvider, initialLaggedIrradiance } = buildPresetForecastContext(preset);
 
   state.mlForecast = forecastNext24h(
     state.mlModels.solar.model,
     state.mlModels.carbon.model,
-    contextProvider
+    contextProvider,
+    initialLaggedIrradiance
   );
 }
 
@@ -490,6 +488,7 @@ function renderScheduleGrid() {
         }
 
         setupDrag(cell, app, h);
+        setupKeyboard(cell, app, h, power);
       }
 
       // Drop target handling
@@ -531,6 +530,112 @@ function setupDrag(cell, app, hour) {
     e.dataTransfer.setData('text/app-id', app.id);
     e.dataTransfer.setData('text/from-hour', String(hour));
     e.dataTransfer.effectAllowed = 'move';
+  });
+}
+
+// Announce schedule changes to screen readers via a polite live region.
+function announceScheduleChange(message) {
+  let region = $('sr-announcer');
+  if (!region) {
+    region = el('div', {
+      id: 'sr-announcer',
+      className: 'sr-only',
+      'aria-live': 'polite',
+      'aria-atomic': 'true',
+    });
+    document.body.appendChild(region);
+  }
+  region.textContent = message;
+}
+
+// Keyboard operability for appliance blocks.
+// ArrowLeft/ArrowRight: move block start hour by -1/+1.
+// Home/End: jump to first/last valid start hour in the appliance's windows.
+// Each focusable cell has an accurate ARIA label describing the appliance,
+// hour, power draw, and window status.
+function setupKeyboard(cell, app, hour, power) {
+  cell.setAttribute('tabindex', '0');
+  cell.setAttribute('role', 'button');
+
+  // Build accurate ARIA label
+  const hourLabel = String(hour).padStart(2, '0') + ':00';
+  let ariaLabel = `${app.name} at ${hourLabel}, ${power.toFixed(1)} kW`;
+  if (app.type === 'block') {
+    const reason = checkCellViolation(app, hour);
+    ariaLabel += reason ? `, violation: ${reason}` : ', within allowed window';
+  }
+  ariaLabel += '. Use arrow keys to move, Home and End to jump to window edges.';
+  cell.setAttribute('aria-label', ariaLabel);
+
+  cell.addEventListener('keydown', (e) => {
+    const appId = app.id;
+    const placements = state.placements[appId];
+
+    if (app.type === 'block') {
+      // Find the block start containing this hour
+      let blockStart = hour;
+      while (blockStart > 0 && placements[blockStart - 1] > 1e-6) blockStart--;
+
+      let newStart = null;
+      if (e.key === 'ArrowLeft') {
+        newStart = blockStart - 1;
+      } else if (e.key === 'ArrowRight') {
+        newStart = blockStart + 1;
+      } else if (e.key === 'Home') {
+        // Jump to earliest valid start across all windows
+        newStart = Math.min(...app.windows.map(([ws]) => ws));
+      } else if (e.key === 'End') {
+        // Jump to latest valid start across all windows
+        newStart = Math.max(...app.windows.map(([ws, we]) => we - app.durationHours));
+      } else {
+        return; // not a handled key
+      }
+
+      e.preventDefault();
+      if (newStart === null || newStart < 0 || newStart + app.durationHours > 24) return;
+
+      // Clear old position
+      for (let i = 0; i < app.durationHours; i++) {
+        placements[hourIndex(blockStart + i)] = 0;
+      }
+      // Set new position
+      for (let i = 0; i < app.durationHours; i++) {
+        placements[hourIndex(newStart + i)] = app.powerKW;
+      }
+
+      const newHourLabel = String(newStart).padStart(2, '0') + ':00';
+      announceScheduleChange(`${app.name} moved to ${newHourLabel}`);
+      recomputeAll();
+      // Re-focus the cell at the new start position after re-render
+      requestAnimationFrame(() => {
+        const newCell = document.querySelector(
+          `.grid-cell[data-app="${appId}"][data-hour="${hourIndex(newStart)}"]`
+        );
+        if (newCell) newCell.focus();
+      });
+    } else if (app.type === 'splittable') {
+      // EV: move this hour's charge to adjacent hour
+      let targetHour = null;
+      if (e.key === 'ArrowLeft') targetHour = hourIndex(hour - 1);
+      else if (e.key === 'ArrowRight') targetHour = hourIndex(hour + 1);
+      else return;
+
+      e.preventDefault();
+      const power = placements[hour];
+      if (power <= 1e-6) return;
+      placements[hour] = 0;
+      placements[targetHour] = (placements[targetHour] || 0) + power;
+
+      const targetLabel = String(targetHour).padStart(2, '0') + ':00';
+      announceScheduleChange(`${app.name} charge moved to ${targetLabel}`);
+      recomputeAll();
+      requestAnimationFrame(() => {
+        const newCell = document.querySelector(
+          `.grid-cell[data-app="${appId}"][data-hour="${targetHour}"]`
+        );
+        if (newCell) newCell.focus();
+      });
+    }
   });
 }
 
@@ -830,11 +935,12 @@ function renderMLMetrics() {
   // Solar group
   const solarGroup = el('div', { className: 'ml-metric-group' }, [
     el('h3', { textContent: 'Solar Forecast (kW)' }),
-    metricRow('Held-out R^2', m.solar.metrics.r2, { good: m.solar.metrics.r2 > 0.85, decimals: 4 }),
-    metricRow('Held-out MAE', m.solar.metrics.mae, { suffix: ' kW', decimals: 4 }),
-    metricRow('Held-out RMSE', m.solar.metrics.rmse, { suffix: ' kW', decimals: 4 }),
+    metricRow('Recursive R^2', m.solar.metrics.r2, { good: m.solar.metrics.r2 > 0.75, decimals: 4 }),
+    metricRow('Recursive MAE', m.solar.metrics.mae, { suffix: ' kW', decimals: 4 }),
+    metricRow('Recursive RMSE', m.solar.metrics.rmse, { suffix: ' kW', decimals: 4 }),
     metricRow('Persistence R^2', m.solar.persistenceMetrics.r2, { decimals: 4 }),
     metricRow('Persistence MAE', m.solar.persistenceMetrics.mae, { suffix: ' kW', decimals: 4 }),
+    metricRow('Persistence RMSE', m.solar.persistenceMetrics.rmse, { suffix: ' kW', decimals: 4 }),
     metricRow('Beats persistence?', m.solar.metrics.r2 > m.solar.persistenceMetrics.r2 ? 1 : 0, {
       good: m.solar.metrics.r2 > m.solar.persistenceMetrics.r2,
       decimals: 0,
@@ -844,11 +950,12 @@ function renderMLMetrics() {
   // Carbon group
   const carbonGroup = el('div', { className: 'ml-metric-group' }, [
     el('h3', { textContent: 'Carbon Intensity (kg CO2/kWh)' }),
-    metricRow('Held-out R^2', m.carbon.metrics.r2, { good: m.carbon.metrics.r2 > 0.85, decimals: 4 }),
-    metricRow('Held-out MAE', m.carbon.metrics.mae, { suffix: ' kg', decimals: 4 }),
-    metricRow('Held-out RMSE', m.carbon.metrics.rmse, { suffix: ' kg', decimals: 4 }),
+    metricRow('Recursive R^2', m.carbon.metrics.r2, { good: m.carbon.metrics.r2 > 0.75, decimals: 4 }),
+    metricRow('Recursive MAE', m.carbon.metrics.mae, { suffix: ' kg', decimals: 4 }),
+    metricRow('Recursive RMSE', m.carbon.metrics.rmse, { suffix: ' kg', decimals: 4 }),
     metricRow('Persistence R^2', m.carbon.persistenceMetrics.r2, { decimals: 4 }),
     metricRow('Persistence MAE', m.carbon.persistenceMetrics.mae, { suffix: ' kg', decimals: 4 }),
+    metricRow('Persistence RMSE', m.carbon.persistenceMetrics.rmse, { suffix: ' kg', decimals: 4 }),
     metricRow('Beats persistence?', m.carbon.metrics.r2 > m.carbon.persistenceMetrics.r2 ? 1 : 0, {
       good: m.carbon.metrics.r2 > m.carbon.persistenceMetrics.r2,
       decimals: 0,
@@ -868,6 +975,10 @@ function renderMLMetrics() {
     ]),
     metricRow('Train days', m.trainDays, { decimals: 0 }),
     metricRow('Held-out test days', m.testDays, { decimals: 0 }),
+    el('div', { className: 'ml-metric-row' }, [
+      el('span', { className: 'metric-name', textContent: 'Eval mode' }),
+      el('span', { className: 'metric-value', textContent: 'Recursive 24h' }),
+    ]),
     metricRow('Ridge alpha', m.alpha, { decimals: 2 }),
     metricRow('Seed', m.seed, { decimals: 0 }),
   ]);
@@ -879,27 +990,53 @@ function renderMLMetrics() {
 
 function renderForecastValue() {
   const container = $('forecast-value');
-  if (state.scheduleSource !== 'ml') {
+  if (state.scheduleSource !== 'ml' || !state.mlEvalResult) {
     container.hidden = true;
     return;
   }
 
-  // Compute the gap between oracle and ML schedule costs
-  const oracleDataset = buildDataset(state.presetId, { lambda: state.lambda });
-  const oracleResult = optimize(oracleDataset);
+  const { oracle, mlRealized } = state.mlEvalResult;
 
-  const mlDataset = currentDataset();
-  const mlResult = optimize(mlDataset);
+  // Both oracle and mlRealized are evaluated on the SAME actuals dataset.
+  // oracle: perfect-foresight plan evaluated on actuals.
+  // mlRealized: ML-forecast-planned placements evaluated on actuals.
+  const oracleBill = oracle.telemetry.billUSD;
+  const mlBill = mlRealized.telemetry.billUSD;
+  const oracleCarbon = oracle.telemetry.carbonKG;
+  const mlCarbon = mlRealized.telemetry.carbonKG;
 
-  const dollarGap = mlResult.telemetry.billUSD - oracleResult.telemetry.billUSD;
-  const carbonGap = mlResult.telemetry.carbonKG - oracleResult.telemetry.carbonKG;
+  const dollarGap = mlBill - oracleBill;
+  const carbonGap = mlCarbon - oracleCarbon;
+
+  // Build sign-aware, honest copy.
+  let dollarText;
+  if (Math.abs(dollarGap) < 0.01) {
+    dollarText = `Matches perfect foresight within $0.01/day ($${mlBill.toFixed(2)} vs $${oracleBill.toFixed(2)})`;
+  } else if (dollarGap > 0) {
+    dollarText = `Forecast uncertainty costs $${dollarGap.toFixed(2)}/day more than perfect foresight ($${mlBill.toFixed(2)} vs $${oracleBill.toFixed(2)})`;
+  } else {
+    // Negative gap: ML-planned schedule realized slightly cheaper than oracle.
+    // This can happen when the greedy optimizer's tie-breaking on the forecast
+    // dataset lands on a placement that happens to also be near-optimal on
+    // actuals, while the oracle's own greedy path finds a marginally worse
+    // local optimum. The gap is small and within greedy tie-break noise.
+    dollarText = `ML-planned schedule realized $${Math.abs(dollarGap).toFixed(2)}/day less than the oracle plan ($${mlBill.toFixed(2)} vs $${oracleBill.toFixed(2)}), within greedy tie-break noise on near-equal-cost placements`;
+  }
+
+  let carbonText;
+  if (Math.abs(carbonGap) < 0.01) {
+    carbonText = `carbon within 0.01 kg/day of perfect foresight`;
+  } else if (carbonGap > 0) {
+    carbonText = `${carbonGap.toFixed(2)} kg CO2/day more than perfect foresight`;
+  } else {
+    carbonText = `${Math.abs(carbonGap).toFixed(2)} kg CO2/day less than the oracle plan (greedy tie-break noise)`;
+  }
 
   container.hidden = false;
   container.textContent =
-    `Forecast Value: scheduling on the ML forecast instead of perfect foresight costs ` +
-    `$${Math.abs(dollarGap).toFixed(3)}/day more (${dollarGap >= 0 ? 'worse' : 'better'}) and ` +
-    `${Math.abs(carbonGap).toFixed(3)} kg CO2/day ${carbonGap >= 0 ? 'more' : 'less'}. ` +
-    `This is the honest price of not having a crystal ball.`;
+    `Value of Perfect Foresight: ${dollarText}; ${carbonText}. ` +
+    `Both schedules are evaluated on the same realized actuals. ` +
+    `Oracle bill $${oracleBill.toFixed(2)}/${oracleCarbon.toFixed(2)} kg vs ML-planned realized $${mlBill.toFixed(2)}/${mlCarbon.toFixed(2)} kg.`;
 }
 
 // ---------------------------------------------------------------------------
@@ -927,10 +1064,11 @@ function wireEvents() {
     recomputeAll();
   });
 
-  // Optimize button
+  // Optimize button: apply the already-computed optimized placements.
+  // In oracle mode these come from optimize(actuals); in ML mode they come
+  // from the ML-forecast plan (evaluated on actuals via evaluateForecastVsOracle).
   $('optimize-btn').addEventListener('click', () => {
-    const result = optimize(state.dataset);
-    // Extract placements from optimized rows
+    const result = state.optimizedResult;
     state.placements = {
       ev: result.rows.map((r) => r.evKW),
       dishwasher: result.rows.map((r) => r.dishwasherKW),
@@ -1063,7 +1201,7 @@ const DEMO_STEPS = [
     body: 'Press Optimize My Day. The deterministic scheduler re-plans all 24 hours in milliseconds: blocks move to cheap hours, the EV charges overnight, the battery shaves the peak. Same input always produces the same schedule, verified by the hash below.',
     target: 'section-grid',
     action: () => {
-      const result = optimize(state.dataset);
+      const result = state.optimizedResult;
       state.placements = {
         ev: result.rows.map((r) => r.evKW),
         dishwasher: result.rows.map((r) => r.dishwasherKW),

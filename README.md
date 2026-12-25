@@ -6,13 +6,10 @@ WattWindow shows a homeowner their hourly time-of-use tariff curve next to their
 
 ## Quick start
 
-No build step. No npm install. No server required.
+No build step. No npm install. Requires any static HTTP server (browsers block ES module imports and service workers over `file://`).
 
 ```
-# Option 1: open directly in a browser
-open index.html
-
-# Option 2: serve statically (any static server works)
+# Serve statically (any static server works)
 python3 -m http.server 8000
 # then visit http://localhost:8000
 ```
@@ -22,18 +19,18 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 ## Features
 
 - **Interactive 24h tariff + solar + carbon chart** with peak-zone shading, hover inspection, and editable price sliders
-- **Drag-and-drop schedule grid**: move appliance blocks across 24 hours with live constraint validation
+- **Drag-and-drop schedule grid**: move appliance blocks across 24 hours with live constraint validation; fully keyboard-operable (Arrow keys, Home/End) with screen-reader announcements
 - **Deterministic whole-home optimizer**: greedy block placement + 500 improvement passes, runs in under 50 ms
-- **Battery simulation**: 10 kWh capacity, 5 kW charge/discharge, 90% round-trip efficiency, SoC tracked hourly
-- **On-device ML forecaster**: Ridge Regression trained in-browser on 60 days of seeded synthetic telemetry (42 train / 18 held-out test days), with honest R^2, MAE, RMSE metrics vs a persistence baseline
-- **Oracle vs ML toggle**: schedule on perfect foresight or on the ML forecast and see the exact dollar/CO2 gap
+- **Battery simulation**: 10 kWh capacity, 5 kW charge/discharge, 90% round-trip efficiency, SoC tracked hourly with trajectory validation
+- **On-device ML forecaster**: Ridge Regression trained in-browser on 60 days of seeded synthetic telemetry (42 train / 18 held-out test days), with honest recursive 24-hour rollout R^2, MAE, RMSE metrics vs a persistence baseline
+- **Oracle vs ML toggle**: schedule on perfect foresight or on the ML forecast; the ML-planned schedule is evaluated against realized actuals and the honest "Value of Perfect Foresight" gap is shown
 - **4 scenario presets**: Winter Peak Weekday, Summer Heatwave Peak, EV Road-Trip Night (56 kWh), Cloudy Low-Solar Day
 - **Before/after telemetry cards**: bill, carbon, peak import, solar self-consumption, each with delta and percent change
 - **CSV + JSON export**: 19-column schedule CSV, 5-row summary CSV, full JSON report
 - **FNV-1a reproducibility hash**: same input always produces the same schedule hash, shown in the footer
 - **6-step guided judge demo** with a reset button for reproducible live runs
 - **Light/dark theme**, WCAG AA contrast, `prefers-reduced-motion` support, zero external URLs
-- **Offline-first PWA**: service worker caches all assets; works from `file://` with DevTools offline mode
+- **Offline-first PWA**: service worker caches all assets for offline use after first visit (requires HTTP(S); service workers are unavailable on `file://`)
 
 ## Architecture
 
@@ -44,16 +41,16 @@ manifest.webmanifest    PWA manifest
 sw.js                   Scoped service worker (wattwindow-v1 cache prefix only)
 .nojekyll               0-byte file for GitHub Pages ES module support
 src/
-  app.js                UI wiring: charts, grid, drag-drop, demo, exports
+  app.js                UI wiring: charts, grid, drag-drop, keyboard, demo, exports
   engine/
-    presets.js          4 scenario presets, seeded PRNG (mulberry32), constants
-    constraints.js      Schedule validation: balance, SoC, windows, arbitrage
-    optimizer.js        Deterministic scheduler + baseline + telemetry
-    ml-forecast.js      Ridge Regression (Gaussian elimination), synthetic data
+    presets.js          4 scenario presets, seeded PRNG (mulberry32), constants, weather forecasts
+    constraints.js      Schedule validation: balance, SoC trajectory, windows, arbitrage
+    optimizer.js        Deterministic scheduler + baseline + telemetry + forecast-vs-oracle eval
+    ml-forecast.js      Ridge Regression (Gaussian elimination), synthetic data, recursive eval
     export.js           CSV generation, FNV-1a hash, JSON report
 tests/
-  engine.test.mjs       Presets, constraints, energy balance, battery, EV, windows
-  determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, ML metrics
+  engine.test.mjs       Presets, constraints, energy balance, battery, EV, windows, SoC trajectory
+  determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
 scripts/
   check.mjs             Static checks: syntax, URLs, Math.random, dashes, paths
 ```
@@ -72,9 +69,11 @@ minimize  sum(import_h * price_h) - sum(export_h * feedIn_h) + lambda * sum(impo
 
 - Energy balance: `solar_h + discharge_h + import_h = totalLoad_h + charge_h + export_h` (tolerance 1e-6)
 - Battery SoC within [0%, 100%] every hour; never simultaneous charge and discharge
+- SoC trajectory consistency: `soc_h = soc_{h-1} + charge_h * etaC - discharge_h / etaD` (tolerance 1e-3 kWh)
 - Charge/discharge capped at 5 kW; 90% round-trip efficiency (eta_c = eta_d = sqrt(0.9))
 - No grid arbitrage: export only from excess solar or battery discharge, never from grid import
 - Non-splittable blocks fully inside allowed windows; EV cumulative energy by 07:00 meets target
+- All windows use half-open `[start, end)` semantics (EV window `[17, 31)` = hours 17..23 and 0..6)
 
 **Algorithm**:
 
@@ -95,19 +94,54 @@ minimize  sum(import_h * price_h) - sum(export_h * feedIn_h) + lambda * sum(impo
 | Water heater | 4.0 kW | 3 h | 00:00-06:00 or 10:00-15:00 | No |
 | Base load | 0.4 kW | always | always | n/a |
 
-**Baseline** (the unoptimized schedule the optimizer beats): EV starts 18:00, dishwasher 19:00, laundry 17:00, water heater 17:00, pool pump 12:00. Most flexible load lands in the 16:00-21:00 peak on purpose.
+**Baseline** (the unoptimized schedule the optimizer beats): EV starts 18:00, dishwasher 19:00, laundry 17:00, water heater 17:00 (intentional peak-window violation for demonstration), pool pump 11:00.
 
 ## The ML forecaster
 
 A genuine Ridge Regression model trained entirely in the browser:
 
 - **Solver**: closed-form normal equations `(X^T X + alpha I)^-1 X^T y` via Gaussian elimination with partial pivoting
-- **Features** (20 per hour): 4 Fourier harmonics of hour-of-day, cloud cover, normalized temperature, clear-sky elevation proxy, weekend flag, lagged irradiance, 5 time-of-day bucket indicators, 2 interaction terms
-- **Training data**: 60 days of seeded synthetic weather/irradiance/grid-carbon telemetry (mulberry32 PRNG, fixed seed), split chronologically into 42 train days and 18 held-out test days
+- **Features** (21 per hour): 4 Fourier harmonics of hour-of-day, cloud cover, normalized temperature, clear-sky elevation proxy, weekend flag, lagged irradiance, nonlinear cloud transmittance x elevation interaction, temperature derating factor, 5 time-of-day bucket indicators, 1 cloud x peak interaction
+- **Training data**: 60 days of seeded synthetic weather/irradiance/grid-carbon telemetry (mulberry32 PRNG, fixed seed) with realistic nonlinearities: cloud transmittance `(1 - 0.75 * cloud^1.35)`, temperature panel derating, stochastic passing clouds, non-linear duck-curve peaker ramps, and forecast-vs-actual cloud uncertainty. Split chronologically into 42 train days and 18 held-out test days.
 - **Targets**: next-24h hourly solar kW and grid carbon intensity (kg CO2/kWh)
-- **Honest metrics**: held-out MAE, RMSE, R^2 for both models, plus comparison against a persistence baseline
+- **Zero leakage**: the forecast context builder (`buildPresetForecastContext`) reads only `preset.weatherForecast` (day-ahead NWP-style data), never `preset.solar` or `preset.carbon`. Unit tests verify this by passing presets with `solar: null, carbon: null`.
+- **Recursive evaluation**: held-out metrics are computed via recursive 24-hour rollout (`forecastNext24h`), the exact same regime used at runtime. Lagged irradiance at hour h comes only from the model's own prediction at h-1, never from actuals.
+- **Honest metrics**: recursive held-out MAE, RMSE, R^2 for both models, plus comparison against a persistence baseline (which also has zero leakage on element 0).
 
 The training data is **synthetic educational telemetry**, clearly labeled as such in the UI. It exists to demonstrate that on-device ML inference works offline with zero network calls. It is not real grid data.
+
+### Recursive held-out ML metrics (18 test days, seed 12025, alpha 0.5)
+
+| Model | R^2 | MAE | RMSE | Persistence R^2 | Persistence MAE | Persistence RMSE |
+|---|---|---|---|---|---|---|
+| Solar (kW) | 0.9789 | 0.1213 | 0.2178 | 0.8640 | 0.3516 | 0.5535 |
+| Carbon (kg/kWh) | 0.9077 | 0.0192 | 0.0239 | 0.5302 | 0.0384 | 0.0540 |
+
+Both models strictly beat persistence on R^2, MAE, and RMSE.
+
+## Forecast-vs-Oracle evaluation
+
+When schedule source is set to ML Forecast, the app:
+
+1. Builds a forecast dataset (solar/carbon replaced by ML predictions) for **planning only**
+2. Runs the optimizer on the forecast dataset to get planned placements
+3. Evaluates those placements against the **actual** dataset via `solveFlows`
+4. Compares against the oracle (perfect-foresight) plan, also evaluated on actuals
+
+The "Value of Perfect Foresight" panel shows the honest gap: both schedules are evaluated on the same realized actuals, so the gap is never negative due to comparing on different data.
+
+## Verified per-preset results
+
+All numbers below are measured by running the engine at commit time. Baseline is the unoptimized schedule; Optimized is the deterministic oracle plan. ML-vs-Oracle gap is the ML-planned schedule evaluated on actuals minus the oracle plan evaluated on actuals.
+
+| Preset | Baseline Bill | Optimized Bill | Baseline CO2 | Optimized CO2 | Baseline Peak kW | Optimized Peak kW | Baseline Self% | Optimized Self% | ML-vs-Oracle Gap | Hash |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Winter Peak Weekday | $12.46 | $4.19 | 25.40 kg | 18.01 kg | 13.10 | 0.00 | 77.4% | 77.4% | +$0.07 | `70c52a7b` |
+| Summer Heatwave Peak | $12.40 | $2.94 | 22.60 kg | 12.76 kg | 13.10 | 0.00 | 49.5% | 48.0% | +$0.10 | `6f1fa329` |
+| EV Road-Trip Night | $14.03 | $5.98 | 31.76 kg | 24.19 kg | 13.10 | 0.00 | 83.7% | 89.6% | +$0.10 | `2ca25349` |
+| Cloudy Low-Solar Day | $14.21 | $5.32 | 32.08 kg | 23.31 kg | 13.10 | 0.00 | 100.0% | 100.0% | +$0.00 | `810db2a6` |
+
+ML-planned schedules have zero constraint violations and strictly beat baseline on bill across all 4 presets. The ML-vs-Oracle gap is non-negative on all presets (zero on Cloudy Low-Solar where the forecast happens to produce the same optimal placement).
 
 ## Telemetry definitions
 
@@ -145,7 +179,7 @@ Every schedule produces an FNV-1a 32-bit hash over the canonical CSV string. The
 ## Development
 
 ```
-npm test        # run 321 deterministic tests (node --test, zero dependencies)
+npm test        # run 352 deterministic tests (node --test, zero dependencies)
 npm run check   # static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
@@ -155,7 +189,7 @@ Per the 12 Days of AI rules (rule 2), significant AI use is disclosed here:
 
 - **AI coding assistants** were used for brainstorming, coding, research, and documentation throughout development.
 - **The optimizer core is deterministic**, not machine learning. It is a greedy scheduler with improvement passes, fully explainable, zero model claims.
-- **The ML forecaster is a real on-device model**: Ridge Regression trained in-browser on seeded synthetic data. Inference runs locally with no network calls. It is honestly labeled as trained on synthetic educational telemetry.
+- **The ML forecaster is a real on-device model**: Ridge Regression trained in-browser on seeded synthetic data. Inference runs locally with no network calls. It is honestly labeled as trained on synthetic educational telemetry. Held-out metrics use recursive 24-hour rollout matching the deployment regime.
 
 ## License
 

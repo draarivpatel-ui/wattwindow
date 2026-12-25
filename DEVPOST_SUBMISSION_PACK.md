@@ -3,7 +3,6 @@
 **Hackathon**: 12 Days of AI (https://12-days-of-ai.devpost.com/)
 **Category**: AI for Planet (Environment & Sustainability)
 **Entry type**: Solo
-**Tagline**: See your energy. Shift your load. Shrink your footprint.
 
 ## Problem
 
@@ -13,24 +12,32 @@ Households on time-of-use electricity rates overpay massively by running flexibl
 
 WattWindow is a zero-backend, offline-first web app that runs entirely in the browser. It shows the homeowner their hourly price curve next to their rooftop solar curve, lets them drag flexible appliance blocks across a 24-hour grid with live constraint validation, and runs a deterministic optimizer that re-plans the entire day to minimize both cost and carbon. Before/after telemetry cards quantify the impact in dollars, kg CO2, peak kW, and solar self-consumption. One click exports the schedule as CSV. A reproducibility hash proves the same input always produces the same plan.
 
-An on-device Ridge Regression model, trained in-browser on 60 days of seeded synthetic telemetry, forecasts next-24h solar and grid carbon. A toggle lets the user schedule on perfect foresight (oracle) or on the ML forecast, and see the exact dollar and CO2 gap between the two. All inference runs locally with zero network calls.
+An on-device Ridge Regression model, trained in-browser on 60 days of seeded synthetic telemetry, forecasts next-24h solar and grid carbon. A toggle lets the user schedule on perfect foresight (oracle) or on the ML forecast. The ML-planned schedule is evaluated against realized actuals, and the honest "Value of Perfect Foresight" gap is shown in dollars and CO2. All inference runs locally with zero network calls.
 
 ## Innovation
 
 1. **Deterministic optimizer with a reproducibility hash**: same input always produces a byte-identical schedule, verified by an FNV-1a hash shown in the UI. This is a trust feature rarely seen in consumer energy tools.
-2. **Zero-backend architecture**: no server, no accounts, no API keys, no tracking. Runs from `file://` or any static host. Works fully offline via service worker.
-3. **Honest on-device ML**: a genuine Ridge Regression model (closed-form normal equations solved via Gaussian elimination with partial pivoting) trained in the browser, with held-out test metrics displayed alongside a persistence baseline. The synthetic training data is clearly labeled as educational telemetry.
-4. **Oracle vs ML comparison**: users can toggle between perfect-foresight scheduling and ML-forecast scheduling and see the exact "Forecast Value" gap in dollars and CO2, making the cost of uncertainty tangible.
-5. **Interactive drag-and-drop constraint validation**: appliance blocks snap to hours, violations render in red with human-readable reasons, and telemetry recalculates instantly.
+2. **Zero-backend architecture**: no server, no accounts, no API keys, no tracking. Runs on any static HTTP host. Works fully offline via service worker after first visit.
+3. **Honest on-device ML with zero target leakage**: a genuine Ridge Regression model (closed-form normal equations solved via Gaussian elimination with partial pivoting) trained in the browser. The forecast context builder reads only day-ahead weather forecast data, never realized solar or carbon (verified by unit tests with nulled actuals). Held-out metrics use recursive 24-hour rollout matching the deployment regime, displayed alongside a zero-leakage persistence baseline.
+4. **Honest forecast-vs-oracle comparison**: the ML-planned schedule is evaluated against realized actuals (not against forecast numbers), and the "Value of Perfect Foresight" gap is computed on the same actuals for both schedules, making the cost of uncertainty tangible and honest.
+5. **Interactive drag-and-drop constraint validation**: appliance blocks snap to hours, violations render in red with human-readable reasons, telemetry recalculates instantly. Fully keyboard-operable with screen-reader support.
 
 ## Impact
 
-Measured on the Winter Peak Weekday preset (see README for full numbers across all 4 presets):
+Measured across all 4 scenario presets (see README for full verified numbers table):
 
-- **Bill reduction**: the optimizer strictly beats the baseline on cost across all 4 scenario presets
-- **Carbon reduction**: flexible loads move out of high-carbon peak hours into low-carbon solar or overnight windows
-- **Peak import reduction**: battery discharge and load shifting shave the 16:00-21:00 peak
-- **Solar self-consumption increase**: more rooftop solar used on-site instead of exported at low feed-in rates
+| Preset | Baseline Bill | Optimized Bill | Bill Savings | Baseline CO2 | Optimized CO2 | ML-vs-Oracle Gap |
+|---|---|---|---|---|---|---|
+| Winter Peak Weekday | $12.46 | $4.19 | 66% | 25.40 kg | 18.01 kg | +$0.07/day |
+| Summer Heatwave Peak | $12.40 | $2.94 | 76% | 22.60 kg | 12.76 kg | +$0.10/day |
+| EV Road-Trip Night | $14.03 | $5.98 | 57% | 31.76 kg | 24.19 kg | +$0.10/day |
+| Cloudy Low-Solar Day | $14.21 | $5.32 | 63% | 32.08 kg | 23.31 kg | +$0.00/day |
+
+- **Bill reduction**: 57-76% across all 4 presets; the optimizer strictly beats the baseline on cost everywhere
+- **Carbon reduction**: 21-44% reduction in grid carbon across all presets
+- **Peak import reduction**: optimized peak import drops to 0.00 kW (from 13.10 kW baseline) on all presets
+- **Solar self-consumption**: maintained or improved on all presets
+- **ML forecast honesty**: ML-planned schedules evaluated on actuals have zero constraint violations and strictly beat baseline on bill across all 4 presets; the Value of Perfect Foresight gap is non-negative everywhere
 
 Target audience: any household on a time-of-use tariff with flexible loads and optional rooftop solar or a home battery. The app requires zero hardware, zero installation, and zero technical knowledge. Annualized savings are shown on every telemetry card.
 
@@ -40,9 +47,9 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 
 **Step 2 (0:25-0:50) - Baseline**: Press "Load Baseline". Show EV at 18:00, dishwasher at 19:00, laundry at 17:00, all inside peak. Point at the high daily bill and carbon in the telemetry cards.
 
-**Step 3 (0:50-1:15) - Drag to explore**: Drag the dishwasher block from 19:00 into the midday solar window. Show live telemetry update and the constraint validation (red for invalid, normal for valid).
+**Step 3 (0:50-1:15) - Drag to explore**: Drag the dishwasher block from 19:00 into the midday solar window. Show live telemetry update and the constraint validation (red for invalid, normal for valid). Mention keyboard support: "Arrow keys work too."
 
-**Step 4 (1:15-1:45) - On-device ML**: Scroll to the ML panel. Show held-out R^2 scores for solar and carbon. Toggle "Schedule Source" to ML Forecast. Show the dashed forecast line overlaid on actuals. Mention: "Trained entirely in your browser on seeded synthetic data. No network."
+**Step 4 (1:15-1:45) - On-device ML**: Scroll to the ML panel. Show recursive held-out R^2 scores for solar and carbon alongside the persistence baseline. Toggle "Schedule Source" to ML Forecast. Show the dashed forecast line overlaid on actuals. Mention: "Trained entirely in your browser on seeded synthetic data. Evaluated via recursive rollout. No network."
 
 **Step 5 (1:45-2:15) - Optimize**: Press "Optimize My Day". Show blocks rearranging, battery SoC line animating, telemetry cards flipping from red to green. Point at the reproducibility hash: "Same input, same hash, every time."
 
@@ -54,17 +61,17 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 
 - **AI coding assistants** were used for brainstorming, coding, research, and documentation throughout the development process.
 - **The optimizer core is deterministic**, not machine learning. It uses greedy placement plus deterministic improvement passes. No model claims are made about it.
-- **The ML forecaster is a real on-device model**: Ridge Regression trained in-browser on seeded synthetic educational telemetry. It runs locally with zero network calls. Training data is clearly labeled as synthetic in the UI and README.
+- **The ML forecaster is a real on-device model**: Ridge Regression trained in-browser on seeded synthetic educational telemetry. It runs locally with zero network calls. Training data is clearly labeled as synthetic in the UI and README. Held-out metrics use recursive 24-hour rollout matching the deployment regime, with zero target leakage (verified by unit tests).
 - All AI use is disclosed here and in the README per the hackathon rules.
 
 ## Technical highlights
 
 - **Zero runtime dependencies**: plain HTML, CSS, and ES modules. No Vite, no React, no npm packages, no CDN fonts, no external URLs.
-- **321 deterministic tests** covering energy balance, battery constraints, EV deadlines, window bounds, arbitrage prevention, hash determinism, CSV format, ML metrics, and more.
+- **352 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, and more.
 - **Static check script** verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
 - **Performance**: optimizer runs in under 50 ms for the full 24-hour horizon.
-- **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels.
-- **Offline-first PWA**: scoped service worker (`wattwindow-v1` cache prefix only), web app manifest, works from `file://`.
+- **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels, keyboard-operable schedule grid with live screen-reader announcements.
+- **Offline-first PWA**: scoped service worker (`wattwindow-v1` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
 
 ## Repository structure
 
@@ -75,27 +82,25 @@ manifest.webmanifest    PWA manifest
 sw.js                   Scoped service worker
 .nojekyll               GitHub Pages ES module support
 LICENSE                 MIT
-README.md               Full documentation
+README.md               Full documentation with verified numbers
 src/
   app.js                UI wiring
   engine/
-    presets.js          Scenario presets + seeded PRNG
-    constraints.js      Schedule validation
-    optimizer.js        Deterministic scheduler
-    ml-forecast.js      Ridge Regression forecaster
+    presets.js          Scenario presets + seeded PRNG + weather forecasts
+    constraints.js      Schedule validation (incl. SoC trajectory)
+    optimizer.js        Deterministic scheduler + forecast-vs-oracle eval
+    ml-forecast.js      Ridge Regression forecaster + recursive eval
     export.js           CSV + JSON + FNV-1a hash
-tests/                  321 deterministic tests
+tests/                  352 deterministic tests
 scripts/check.mjs       Static analysis checks
 ```
 
 ## How to run
 
 ```
-# No build step required
-open index.html
-
-# Or serve statically
+# Serve statically (required: browsers block ES modules over file://)
 python3 -m http.server 8000
+# then visit http://localhost:8000
 
 # Run tests
 npm test
