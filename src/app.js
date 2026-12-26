@@ -19,6 +19,7 @@ import {
   computeOnPeakKWhShifted,
 } from './engine/optimizer.js';
 import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './engine/ml-forecast.js';
+import { buildVerdictSegments, formatVerdictHeadline } from './engine/verdict.js';
 import {
   scheduleToCSV,
   summaryToCSV,
@@ -215,6 +216,7 @@ function recomputeAll() {
   state.hash = scheduleHash(state.optimizedResult.rows);
 
   // Render everything
+  renderVerdict();
   renderTariffChart();
   renderScheduleGrid();
   renderBatteryChart();
@@ -237,6 +239,33 @@ function computeMLForecast() {
     contextProvider,
     initialLaggedIrradiance
   );
+}
+
+// ---------------------------------------------------------------------------
+// Verdict Strip
+// ---------------------------------------------------------------------------
+function renderVerdict() {
+  const container = $('verdict-segments');
+  if (!container) return;
+  container.innerHTML = '';
+
+  const base = state.baselineResult.telemetry;
+  const active = computeTelemetry(state.currentRows, state.dataset);
+  const segments = buildVerdictSegments(base, active);
+
+  for (const seg of segments) {
+    const children = [
+      el('span', { className: 'verdict-label', textContent: seg.label }),
+      el('span', { className: 'verdict-value', textContent: seg.value }),
+    ];
+    if (seg.delta) {
+      children.push(el('span', { className: `verdict-delta ${seg.tone}`, textContent: seg.delta }));
+    }
+    container.appendChild(el('div', { className: 'verdict-segment' }, children));
+  }
+
+  const sr = $('verdict-sr');
+  if (sr) sr.textContent = formatVerdictHeadline(base, active);
 }
 
 // ---------------------------------------------------------------------------
@@ -1278,7 +1307,7 @@ function downloadFile(filename, content, mimeType) {
 }
 
 // ---------------------------------------------------------------------------
-// Guided Demo (6 steps)
+// Product tour (6 steps)
 // ---------------------------------------------------------------------------
 const DEMO_STEPS = [
   {

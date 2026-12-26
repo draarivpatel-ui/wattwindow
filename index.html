@@ -29,8 +29,8 @@
         <button id="theme-toggle" class="btn btn-ghost" aria-label="Toggle dark mode" title="Toggle theme">
           <span id="theme-icon">Dark</span>
         </button>
-        <button id="demo-btn" class="btn btn-primary">Guided Demo</button>
-        <button id="reset-demo-btn" class="btn btn-ghost" hidden>Reset Demo</button>
+        <button id="demo-btn" class="btn btn-primary">Show me</button>
+        <button id="reset-demo-btn" class="btn btn-ghost" hidden>Reset</button>
       </div>
     </div>
   </header>
@@ -41,6 +41,12 @@
   </nav>
 
   <main id="main" class="app-main">
+
+    <!-- Live verdict strip: engine-computed takeaway, updates on every interaction -->
+    <section id="verdict-strip" class="verdict-strip" aria-label="Live verdict">
+      <div id="verdict-segments" class="verdict-segments"></div>
+      <p id="verdict-sr" class="sr-only" aria-live="polite"></p>
+    </section>
 
     <!-- Step 1: The Problem (Tariff + Solar + Carbon chart) -->
     <section id="section-chart" class="panel" aria-labelledby="chart-heading">
@@ -148,7 +154,7 @@
 
   </main>
 
-  <!-- Guided Demo Overlay -->
+  <!-- Product tour overlay -->
   <div id="demo-overlay" class="demo-overlay" hidden>
     <div class="demo-backdrop"></div>
     <div class="demo-dock" role="dialog" aria-labelledby="demo-step-title" aria-live="polite">
@@ -161,7 +167,7 @@
       <div class="demo-actions">
         <button id="demo-prev" class="btn btn-ghost">Back</button>
         <button id="demo-next" class="btn btn-primary">Next</button>
-        <button id="demo-close" class="btn btn-ghost">Exit Demo</button>
+        <button id="demo-close" class="btn btn-ghost">Exit</button>
       </div>
     </div>
   </div>

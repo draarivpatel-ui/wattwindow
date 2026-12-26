@@ -25,10 +25,11 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 - **On-device ML forecaster**: Ridge Regression trained in-browser on 60 days of seeded synthetic telemetry (42 train / 18 held-out test days), with honest recursive 24-hour rollout R^2, MAE, RMSE metrics vs a persistence baseline
 - **Oracle vs ML toggle**: schedule on perfect foresight or on the ML forecast; the ML-planned schedule is evaluated against realized actuals and the honest "Value of Perfect Foresight" gap is shown
 - **4 scenario presets**: Winter Peak Weekday, Summer Heatwave Peak, EV Road-Trip Night (56 kWh), Cloudy Low-Solar Day
+- **Live verdict strip**: compact engine-computed takeaway at the top of the page showing daily bill before/after with percent drop, on-peak kWh shifted, and daily CO2 impact; updates reactively on preset switch, drag, slider move, optimize, and reset
 - **Before/after telemetry cards**: bill, carbon, peak import, on-peak kWh shifted, solar self-consumption, each with delta and percent change
 - **CSV + JSON export**: 19-column schedule CSV, 6-row summary CSV, full JSON report with a comparison section (on-peak kWh shifted, bill and carbon savings)
 - **FNV-1a reproducibility hash**: same input always produces the same schedule hash, shown in the footer
-- **6-step guided judge demo** with a reset button for reproducible live runs
+- **6-step interactive product tour** with a reset button for reproducible live runs
 - **Light/dark theme**, WCAG AA contrast, `prefers-reduced-motion` support, zero external URLs
 - **Offline-first PWA**: service worker caches all assets for offline use after first visit (requires HTTP(S); service workers are unavailable on `file://`)
 
@@ -38,19 +39,21 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 index.html              Single page, semantic HTML, zero external references
 styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v2 cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v3 cache prefix only)
 .nojekyll               0-byte file for GitHub Pages ES module support
 src/
-  app.js                UI wiring: charts, grid, drag-drop, keyboard, demo, exports
+  app.js                UI wiring: charts, grid, drag-drop, keyboard, tour, exports
   engine/
     presets.js          4 scenario presets, seeded PRNG (mulberry32), constants, weather forecasts
     constraints.js      Schedule validation: balance, SoC trajectory, windows, arbitrage
     optimizer.js        Deterministic scheduler + baseline + telemetry + forecast-vs-oracle eval
     ml-forecast.js      Ridge Regression (Gaussian elimination), synthetic data, recursive eval
     export.js           CSV generation, FNV-1a hash, JSON report
+    verdict.js          Pure live-verdict formatter (bill, peak shift, CO2 takeaway)
 tests/
   engine.test.mjs       Presets, constraints, energy balance, battery, EV, windows, SoC trajectory
   determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
+  verdict.test.mjs      Verdict formatter: all presets, slider/drag states, zero NaN/undefined
 scripts/
   check.mjs             Static checks: syntax, URLs, Math.random, dashes, paths
 ```
@@ -181,7 +184,7 @@ Every schedule produces an FNV-1a 32-bit hash over the canonical CSV string. The
 ## Development
 
 ```
-npm test        # run 364 deterministic tests (node --test, zero dependencies)
+npm test        # run 414 deterministic tests (node --test, zero dependencies)
 npm run check   # static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
