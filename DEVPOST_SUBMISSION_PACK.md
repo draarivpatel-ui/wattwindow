@@ -10,7 +10,7 @@ Households on time-of-use electricity rates overpay massively by running flexibl
 
 ## Solution
 
-WattWindow is a zero-backend, offline-first web app that runs entirely in the browser. It shows the homeowner their hourly price curve next to their rooftop solar curve, lets them drag flexible appliance blocks across a 24-hour grid with live constraint validation, and runs a deterministic optimizer that re-plans the entire day to minimize both cost and carbon. Before/after telemetry cards quantify the impact in dollars, kg CO2, peak kW, and solar self-consumption. One click exports the schedule as CSV. A reproducibility hash proves the same input always produces the same plan.
+WattWindow is a zero-backend, offline-first web app that runs entirely in the browser. It shows the homeowner their hourly price curve next to their rooftop solar curve, lets them drag flexible appliance blocks across a 24-hour grid with live constraint validation, and runs a deterministic optimizer that re-plans the entire day to minimize both cost and carbon. Before/after telemetry cards quantify the impact in dollars, kg CO2, peak kW, on-peak kWh shifted, and solar self-consumption. One click exports the schedule as CSV. A reproducibility hash proves the same input always produces the same plan.
 
 An on-device Ridge Regression model, trained in-browser on 60 days of seeded synthetic telemetry, forecasts next-24h solar and grid carbon. A toggle lets the user schedule on perfect foresight (oracle) or on the ML forecast. The ML-planned schedule is evaluated against realized actuals, and the honest "Value of Perfect Foresight" gap is shown in dollars and CO2. All inference runs locally with zero network calls.
 
@@ -36,6 +36,7 @@ Measured across all 4 scenario presets (see README for full verified numbers tab
 - **Bill reduction**: 57-76% across all 4 presets; the optimizer strictly beats the baseline on cost everywhere
 - **Carbon reduction**: 24-44% reduction in grid carbon across all presets
 - **Peak import reduction**: optimized peak import drops to 0.00 kW (from 13.10 kW baseline) on all presets
+- **On-peak energy shifted**: 28-35 kWh moved off the 16:00-21:00 peak window on every preset (headline before/after metric)
 - **Solar self-consumption**: maintained or improved on all presets
 - **ML forecast honesty**: ML-planned schedules evaluated on actuals have zero constraint violations and strictly beat baseline on bill across all 4 presets; the Value of Perfect Foresight gap is non-negative everywhere
 
@@ -67,11 +68,11 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 ## Technical highlights
 
 - **Zero runtime dependencies**: plain HTML, CSS, and ES modules. No Vite, no React, no npm packages, no CDN fonts, no external URLs.
-- **352 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, and more.
+- **364 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, and more.
 - **Static check script** verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
 - **Performance**: optimizer runs in under 50 ms for the full 24-hour horizon.
 - **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels, keyboard-operable schedule grid with live screen-reader announcements.
-- **Offline-first PWA**: scoped service worker (`wattwindow-v1` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
+- **Offline-first PWA**: scoped service worker (`wattwindow-v2` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
 
 ## Repository structure
 
@@ -91,7 +92,7 @@ src/
     optimizer.js        Deterministic scheduler + forecast-vs-oracle eval
     ml-forecast.js      Ridge Regression forecaster + recursive eval
     export.js           CSV + JSON + FNV-1a hash
-tests/                  352 deterministic tests
+tests/                  364 deterministic tests
 scripts/check.mjs       Static analysis checks
 ```
 

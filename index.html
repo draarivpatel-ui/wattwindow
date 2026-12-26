@@ -46,7 +46,6 @@
     <section id="section-chart" class="panel" aria-labelledby="chart-heading">
       <div class="panel-header">
         <h2 id="chart-heading">Your Day in Energy</h2>
-        <p class="panel-sub">24-hour price, solar, and carbon curves. Peak hours (16:00-21:00) cost 4x off-peak.</p>
       </div>
       <div class="chart-container">
         <svg id="tariff-chart" viewBox="0 0 960 320" role="img" aria-label="24-hour tariff, solar, and carbon chart"></svg>
@@ -72,7 +71,6 @@
     <section id="section-grid" class="panel" aria-labelledby="grid-heading">
       <div class="panel-header">
         <h2 id="grid-heading">Your Flexible Loads</h2>
-        <p class="panel-sub">Drag appliance blocks to shift them. Red means a constraint violation. Green means valid.</p>
       </div>
       <div class="schedule-grid-wrapper">
         <div id="schedule-grid" class="schedule-grid" role="grid" aria-label="24-hour appliance schedule"></div>
@@ -88,7 +86,6 @@
     <section id="section-battery" class="panel" aria-labelledby="battery-heading">
       <div class="panel-header">
         <h2 id="battery-heading">Battery &amp; Power Flow</h2>
-        <p class="panel-sub">10 kWh home battery. SoC line, charge/discharge bars, net grid import/export.</p>
       </div>
       <div class="chart-container">
         <svg id="battery-chart" viewBox="0 0 960 280" role="img" aria-label="Battery state of charge and power flow chart"></svg>
@@ -99,7 +96,6 @@
     <section id="section-telemetry" class="panel" aria-labelledby="telemetry-heading">
       <div class="panel-header">
         <h2 id="telemetry-heading">Before &amp; After Impact</h2>
-        <p class="panel-sub">Baseline vs optimized, measured live on this scenario.</p>
       </div>
       <div id="telemetry-cards" class="telemetry-cards"></div>
     </section>
@@ -108,7 +104,6 @@
     <section id="section-ml" class="panel" aria-labelledby="ml-heading">
       <div class="panel-header">
         <h2 id="ml-heading">On-Device ML Forecaster</h2>
-        <p class="panel-sub">Ridge Regression trained in your browser on 60 days of seeded synthetic telemetry. No network. No server.</p>
       </div>
       <div class="ml-disclaimer">
         Training data is <strong>synthetic educational telemetry</strong> generated from a fixed seed. Metrics below are honest held-out test results (18 days never seen during training) evaluated via <strong>recursive 24-hour rollout</strong>, the same regime used at runtime.
@@ -139,7 +134,6 @@
     <section id="section-export" class="panel" aria-labelledby="export-heading">
       <div class="panel-header">
         <h2 id="export-heading">Take It With You</h2>
-        <p class="panel-sub">Export your optimized schedule. Same input always produces the same hash.</p>
       </div>
       <div class="export-actions">
         <button id="export-schedule-csv" class="btn btn-secondary">Download Schedule CSV</button>

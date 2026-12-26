@@ -476,12 +476,21 @@ export function evaluateBaseline(dataset) {
 }
 
 // ---------------------------------------------------------------------------
+// On-peak kWh shifted: headline comparison metric.
+// onPeakKWhShifted = max(0, baseline.onPeakImportKWh - optimized.onPeakImportKWh)
+// ---------------------------------------------------------------------------
+export function computeOnPeakKWhShifted(baselineTelemetry, optimizedTelemetry) {
+  return Math.max(0, baselineTelemetry.onPeakImportKWh - optimizedTelemetry.onPeakImportKWh);
+}
+
+// ---------------------------------------------------------------------------
 // Full comparison: baseline vs optimized
 // ---------------------------------------------------------------------------
 export function compare(dataset) {
   const baseline = evaluateBaseline(dataset);
   const optimized = optimize(dataset);
-  return { baseline, optimized, dataset };
+  const onPeakKWhShifted = computeOnPeakKWhShifted(baseline.telemetry, optimized.telemetry);
+  return { baseline, optimized, dataset, onPeakKWhShifted };
 }
 
 // ---------------------------------------------------------------------------

@@ -25,8 +25,8 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 - **On-device ML forecaster**: Ridge Regression trained in-browser on 60 days of seeded synthetic telemetry (42 train / 18 held-out test days), with honest recursive 24-hour rollout R^2, MAE, RMSE metrics vs a persistence baseline
 - **Oracle vs ML toggle**: schedule on perfect foresight or on the ML forecast; the ML-planned schedule is evaluated against realized actuals and the honest "Value of Perfect Foresight" gap is shown
 - **4 scenario presets**: Winter Peak Weekday, Summer Heatwave Peak, EV Road-Trip Night (56 kWh), Cloudy Low-Solar Day
-- **Before/after telemetry cards**: bill, carbon, peak import, solar self-consumption, each with delta and percent change
-- **CSV + JSON export**: 19-column schedule CSV, 5-row summary CSV, full JSON report
+- **Before/after telemetry cards**: bill, carbon, peak import, on-peak kWh shifted, solar self-consumption, each with delta and percent change
+- **CSV + JSON export**: 19-column schedule CSV, 6-row summary CSV, full JSON report with a comparison section (on-peak kWh shifted, bill and carbon savings)
 - **FNV-1a reproducibility hash**: same input always produces the same schedule hash, shown in the footer
 - **6-step guided judge demo** with a reset button for reproducible live runs
 - **Light/dark theme**, WCAG AA contrast, `prefers-reduced-motion` support, zero external URLs
@@ -38,7 +38,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 index.html              Single page, semantic HTML, zero external references
 styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v1 cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v2 cache prefix only)
 .nojekyll               0-byte file for GitHub Pages ES module support
 src/
   app.js                UI wiring: charts, grid, drag-drop, keyboard, demo, exports
@@ -103,7 +103,7 @@ A genuine Ridge Regression model trained entirely in the browser:
 - **Solver**: closed-form normal equations `(X^T X + alpha I)^-1 X^T y` via Gaussian elimination with partial pivoting
 - **Features** (21 per hour): 4 Fourier harmonics of hour-of-day, cloud cover, normalized temperature, clear-sky elevation proxy, weekend flag, lagged irradiance, nonlinear cloud transmittance x elevation interaction, temperature derating factor, 5 time-of-day bucket indicators, 1 cloud x peak interaction
 - **Training data**: 60 days of seeded synthetic weather/irradiance/grid-carbon telemetry (mulberry32 PRNG, fixed seed) with realistic nonlinearities: cloud transmittance `(1 - 0.75 * cloud^1.35)`, temperature panel derating, stochastic passing clouds, non-linear duck-curve peaker ramps, and forecast-vs-actual cloud uncertainty. Split chronologically into 42 train days and 18 held-out test days.
-- **Targets**: next-24h hourly solar kW and grid carbon intensity (kg CO2/kWh)
+- **Targets**: next-24h hourly solar kW and grid carbon intensity (shown in the UI as g CO2/kWh; the model trains in kg CO2/kWh and display values are kg x 1000)
 - **Zero leakage**: the forecast context builder (`buildPresetForecastContext`) reads only `preset.weatherForecast` (day-ahead NWP-style data), never `preset.solar` or `preset.carbon`. Unit tests verify this by passing presets with `solar: null, carbon: null`.
 - **Recursive evaluation**: held-out metrics are computed via recursive 24-hour rollout (`forecastNext24h`), the exact same regime used at runtime. Lagged irradiance at hour h comes only from the model's own prediction at h-1, never from actuals.
 - **Honest metrics**: recursive held-out MAE, RMSE, R^2 for both models, plus comparison against a persistence baseline (which also has zero leakage on element 0).
@@ -115,7 +115,7 @@ The training data is **synthetic educational telemetry**, clearly labeled as suc
 | Model | R^2 | MAE | RMSE | Persistence R^2 | Persistence MAE | Persistence RMSE |
 |---|---|---|---|---|---|---|
 | Solar (kW) | 0.9789 | 0.1213 | 0.2178 | 0.8640 | 0.3516 | 0.5535 |
-| Carbon (kg/kWh) | 0.9077 | 0.0192 | 0.0239 | 0.5302 | 0.0384 | 0.0540 |
+| Carbon (gCO2/kWh) | 0.9077 | 19.2 | 23.9 | 0.5302 | 38.4 | 54.0 |
 
 Both models strictly beat persistence on R^2, MAE, and RMSE.
 
@@ -134,12 +134,12 @@ The "Value of Perfect Foresight" panel shows the honest gap: both schedules are 
 
 All numbers below are measured by running the engine at commit time. Baseline is the unoptimized schedule; Optimized is the deterministic oracle plan. ML-vs-Oracle gap is the ML-planned schedule evaluated on actuals minus the oracle plan evaluated on actuals.
 
-| Preset | Baseline Bill | Optimized Bill | Baseline CO2 | Optimized CO2 | Baseline Peak kW | Optimized Peak kW | Baseline Self% | Optimized Self% | ML-vs-Oracle Gap | Hash |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Winter Peak Weekday | $12.46 | $4.19 | 25.40 kg | 18.01 kg | 13.10 | 0.00 | 77.4% | 77.4% | +$0.07 | `70c52a7b` |
-| Summer Heatwave Peak | $12.40 | $2.94 | 22.60 kg | 12.76 kg | 13.10 | 0.00 | 49.5% | 48.0% | +$0.10 | `6f1fa329` |
-| EV Road-Trip Night | $14.03 | $5.98 | 31.76 kg | 24.19 kg | 13.10 | 0.00 | 83.7% | 89.6% | +$0.10 | `2ca25349` |
-| Cloudy Low-Solar Day | $14.21 | $5.32 | 32.08 kg | 23.31 kg | 13.10 | 0.00 | 100.0% | 100.0% | +$0.00 | `810db2a6` |
+| Preset | Baseline Bill | Optimized Bill | Baseline CO2 | Optimized CO2 | On-Peak kWh Shifted | Baseline Peak kW | Optimized Peak kW | ML-vs-Oracle Gap | Hash |
+|---|---|---|---|---|---|---|---|---|---|
+| Winter Peak Weekday | $12.46 | $4.19 | 25.40 kg | 18.01 kg | 29.91 kWh | 13.10 | 0.00 | +$0.07 | `06a3c474` |
+| Summer Heatwave Peak | $12.40 | $2.94 | 22.60 kg | 12.76 kg | 28.11 kWh | 13.10 | 0.00 | +$0.10 | `3752e126` |
+| EV Road-Trip Night | $14.03 | $5.98 | 31.76 kg | 24.19 kg | 30.01 kWh | 13.10 | 0.00 | +$0.10 | `3c5f75be` |
+| Cloudy Low-Solar Day | $14.21 | $5.32 | 32.08 kg | 23.31 kg | 34.98 kWh | 13.10 | 0.00 | +$0.00 | `e2656c33` |
 
 ML-planned schedules have zero constraint violations and strictly beat baseline on bill across all 4 presets. The ML-vs-Oracle gap is non-negative on all presets (zero on Cloudy Low-Solar where the forecast happens to produce the same optimal placement).
 
@@ -150,18 +150,19 @@ ML-planned schedules have zero constraint violations and strictly beat baseline 
 - `peak_import_kw` = max grid import during 16:00-21:00
 - `solar_self_consumption_pct` = on-site solar use / total solar generation
 - `on_peak_import_kwh` = total grid import during 16:00-21:00
+- `on_peak_kwh_shifted` = max(0, baseline on_peak_import_kwh - optimized on_peak_import_kwh), the headline kWh moved off peak
 
-Carbon intensity values are illustrative, not measured grid data.
+Grid carbon intensity is shown in the UI, CSV, and charts in standard gCO2/kWh (kg x 1000, e.g. 250-620 gCO2/kWh). Total daily carbon savings remain in kg CO2. Carbon intensity values are illustrative, not measured grid data.
 
 ## CSV export formats
 
-`wattwindow_schedule.csv` (19 columns, 24 rows + header):
+`wattwindow_schedule.csv` (19 columns, 24 rows + header). Grid carbon intensity is in gCO2/kWh:
 
 ```
-hour,price_usd_per_kwh,feed_in_usd_per_kwh,solar_kw,grid_import_kw,grid_export_kw,battery_charge_kw,battery_discharge_kw,battery_soc_pct,ev_kw,dishwasher_kw,laundry_kw,pool_pump_kw,water_heater_kw,base_load_kw,total_load_kw,grid_carbon_kg_per_kwh,hour_cost_usd,hour_carbon_kg
+hour,price_usd_per_kwh,feed_in_usd_per_kwh,solar_kw,grid_import_kw,grid_export_kw,battery_charge_kw,battery_discharge_kw,battery_soc_pct,ev_kw,dishwasher_kw,laundry_kw,pool_pump_kw,water_heater_kw,base_load_kw,total_load_kw,grid_carbon_g_per_kwh,hour_cost_usd,hour_carbon_kg
 ```
 
-`wattwindow_summary.csv` (5 metric rows + header):
+`wattwindow_summary.csv` (6 metric rows + header):
 
 ```
 metric,baseline,optimized,delta,delta_pct
@@ -170,6 +171,7 @@ carbon_kg,...
 peak_import_kw,...
 solar_self_consumption_pct,...
 on_peak_import_kwh,...
+on_peak_kwh_shifted,...
 ```
 
 ## Reproducibility
@@ -179,7 +181,7 @@ Every schedule produces an FNV-1a 32-bit hash over the canonical CSV string. The
 ## Development
 
 ```
-npm test        # run 352 deterministic tests (node --test, zero dependencies)
+npm test        # run 364 deterministic tests (node --test, zero dependencies)
 npm run check   # static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 

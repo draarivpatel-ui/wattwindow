@@ -2,6 +2,7 @@
 // All deterministic. Same input -> byte-identical output.
 
 import { HOURS } from './presets.js';
+import { computeOnPeakKWhShifted } from './optimizer.js';
 
 // ---------------------------------------------------------------------------
 // FNV-1a 32-bit hash
@@ -19,7 +20,7 @@ export function fnv1a32(str) {
 // Schedule CSV (19 columns, 24 rows + header)
 // ---------------------------------------------------------------------------
 export const SCHEDULE_CSV_HEADER =
-  'hour,price_usd_per_kwh,feed_in_usd_per_kwh,solar_kw,grid_import_kw,grid_export_kw,battery_charge_kw,battery_discharge_kw,battery_soc_pct,ev_kw,dishwasher_kw,laundry_kw,pool_pump_kw,water_heater_kw,base_load_kw,total_load_kw,grid_carbon_kg_per_kwh,hour_cost_usd,hour_carbon_kg';
+  'hour,price_usd_per_kwh,feed_in_usd_per_kwh,solar_kw,grid_import_kw,grid_export_kw,battery_charge_kw,battery_discharge_kw,battery_soc_pct,ev_kw,dishwasher_kw,laundry_kw,pool_pump_kw,water_heater_kw,base_load_kw,total_load_kw,grid_carbon_g_per_kwh,hour_cost_usd,hour_carbon_kg';
 
 export function scheduleToCSV(rows) {
   const lines = [SCHEDULE_CSV_HEADER];
@@ -44,7 +45,7 @@ export function scheduleToCSV(rows) {
         r.waterHeaterKW.toFixed(4),
         r.baseLoadKW.toFixed(4),
         r.totalLoadKW.toFixed(4),
-        r.carbonKG.toFixed(4),
+        (r.carbonKG * 1000).toFixed(1),
         hourCost.toFixed(4),
         hourCarbon.toFixed(4),
       ].join(',')
@@ -54,7 +55,7 @@ export function scheduleToCSV(rows) {
 }
 
 // ---------------------------------------------------------------------------
-// Summary CSV (5 metric rows + header)
+// Summary CSV (6 metric rows + header)
 // ---------------------------------------------------------------------------
 export const SUMMARY_CSV_HEADER = 'metric,baseline,optimized,delta,delta_pct';
 
@@ -72,6 +73,16 @@ export function summaryToCSV(baselineTelemetry, optimizedTelemetry) {
   lines.push(row('peak_import_kw', baselineTelemetry.peakImportKW, optimizedTelemetry.peakImportKW));
   lines.push(row('solar_self_consumption_pct', baselineTelemetry.solarSelfConsumptionPct, optimizedTelemetry.solarSelfConsumptionPct));
   lines.push(row('on_peak_import_kwh', baselineTelemetry.onPeakImportKWh, optimizedTelemetry.onPeakImportKWh));
+
+  // Headline comparison metric: exact kWh shifted off the 16:00-21:00 peak.
+  // Baseline shifts nothing (it is the reference); optimized shifts `shifted` kWh.
+  // delta = optimized - baseline = shifted - 0 = shifted (invariant holds).
+  const shifted = computeOnPeakKWhShifted(baselineTelemetry, optimizedTelemetry);
+  const shiftedPct =
+    baselineTelemetry.onPeakImportKWh > 1e-12
+      ? (shifted / baselineTelemetry.onPeakImportKWh) * 100
+      : 0;
+  lines.push(`on_peak_kwh_shifted,${(0).toFixed(4)},${shifted.toFixed(4)},${shifted.toFixed(4)},${shiftedPct.toFixed(2)}`);
 
   return lines.join('\n') + '\n';
 }
@@ -104,6 +115,11 @@ export function buildJSONReport(dataset, baseline, optimized, mlMetrics, hash) {
       telemetry: optimized.telemetry,
       objective: optimized.objective,
       violations: optimized.violations,
+    },
+    comparison: {
+      onPeakKWhShifted: computeOnPeakKWhShifted(baseline.telemetry, optimized.telemetry),
+      billSavingsUSD: baseline.telemetry.billUSD - optimized.telemetry.billUSD,
+      carbonSavingsKG: baseline.telemetry.carbonKG - optimized.telemetry.carbonKG,
     },
     ml: mlMetrics
       ? {

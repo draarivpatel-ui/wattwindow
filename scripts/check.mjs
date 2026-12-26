@@ -134,22 +134,29 @@ for (const f of allFiles) {
 pass('no /Users/ paths in project files');
 
 // ---------------------------------------------------------------------------
-// 5. Zero em-dashes or en-dashes in README/DEVPOST/UI
+// 5. Zero em-dashes or en-dashes in docs, UI, tests, styles, sw, manifest
 // ---------------------------------------------------------------------------
 console.log('\n== Dash scan (em dash / en dash) ==');
 const docFiles = [
   join(ROOT, 'README.md'),
   join(ROOT, 'DEVPOST_SUBMISSION_PACK.md'),
   join(ROOT, 'index.html'),
+  join(ROOT, 'styles.css'),
+  join(ROOT, 'sw.js'),
   ...walk(join(ROOT, 'src'), ['.js']),
+  ...walk(join(ROOT, 'tests'), ['.js', '.mjs']),
 ].filter((f) => existsSync(f));
+// Add manifest* files (e.g. manifest.webmanifest)
+for (const entry of readdirSync(ROOT)) {
+  if (entry.startsWith('manifest')) docFiles.push(join(ROOT, entry));
+}
 
 for (const f of docFiles) {
   const content = readFileSync(f, 'utf8');
   if (content.includes('\u2014')) fail(`em dash (U+2014) in ${relative(ROOT, f)}`);
   if (content.includes('\u2013')) fail(`en dash (U+2013) in ${relative(ROOT, f)}`);
 }
-pass('no em/en dashes in docs and UI');
+pass('no em/en dashes in docs, UI, tests, styles, sw, manifest');
 
 // ---------------------------------------------------------------------------
 // 6. 0-byte .nojekyll

@@ -1,7 +1,7 @@
-// WattWindow service worker. Scoped cache: wattwindow-v1 prefix only.
+// WattWindow service worker. Scoped cache: wattwindow-v2 prefix only.
 // Never deletes unrelated caches on shared origins.
 
-const CACHE_PREFIX = 'wattwindow-v1';
+const CACHE_PREFIX = 'wattwindow-v2';
 const CACHE_NAME = CACHE_PREFIX + '-static';
 
 const STATIC_ASSETS = [

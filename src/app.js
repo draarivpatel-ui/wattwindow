@@ -16,6 +16,7 @@ import {
   buildBaselinePlacements,
   evaluateForecastVsOracle,
   computeTelemetry,
+  computeOnPeakKWhShifted,
 } from './engine/optimizer.js';
 import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './engine/ml-forecast.js';
 import {
@@ -424,10 +425,12 @@ function renderTariffChart() {
 
   // Legend (positioned in top padding area, above the plot)
   const legendY = 20;
+  const carbonMinG = Math.round(Math.min(...ds.carbon) * 1000);
+  const carbonMaxG = Math.round(Math.max(...ds.carbon) * 1000);
   const legendItems = [
     { color: 'var(--accent)', label: 'Price', x: padL + 200 },
     { color: 'var(--solar)', label: 'Solar actual', x: padL + 280 },
-    { color: 'var(--carbon)', label: 'Carbon kg/kWh', x: padL + 400 },
+    { color: 'var(--carbon)', label: `Carbon ${carbonMinG}-${carbonMaxG} gCO2/kWh`, x: padL + 400 },
   ];
   if (state.scheduleSource === 'ml') {
     legendItems.push({ color: 'var(--solar-forecast)', label: 'ML forecast', x: padL + 540 });
@@ -454,7 +457,7 @@ function inspectHour(h) {
   inspector.hidden = false;
   content.textContent =
     `Hour ${String(h).padStart(2, '0')}:00 | Price $${ds.tariff[h].toFixed(3)}/kWh | ` +
-    `Solar ${ds.solar[h].toFixed(2)} kW | Carbon ${ds.carbon[h].toFixed(3)} kg/kWh | ` +
+    `Solar ${ds.solar[h].toFixed(2)} kW | Carbon ${Math.round(ds.carbon[h] * 1000)} gCO2/kWh | ` +
     `Import ${row.gridImportKW.toFixed(2)} kW | Export ${row.gridExportKW.toFixed(2)} kW | ` +
     `Battery SoC ${row.batterySocPct.toFixed(1)}%`;
 }
@@ -934,6 +937,7 @@ function renderTelemetry() {
   const active = computeTelemetry(state.currentRows, state.dataset);
   const isOptimized = scheduleHash(state.currentRows) === state.hash;
   const planLabel = isOptimized ? 'optimized' : 'current plan';
+  const onPeakShifted = computeOnPeakKWhShifted(base, active);
 
   const cards = [
     {
@@ -965,6 +969,16 @@ function renderTelemetry() {
       unit: 'kW',
       lowerIsBetter: true,
       annual: 'Max grid draw during the 4 PM to 9 PM peak window',
+    },
+    {
+      title: 'On-Peak kWh Shifted',
+      baseline: `${base.onPeakImportKWh.toFixed(2)} kWh on-peak`,
+      optimized: `${onPeakShifted.toFixed(2)} kWh`,
+      delta: onPeakShifted,
+      deltaPct: base.onPeakImportKWh !== 0 ? (onPeakShifted / base.onPeakImportKWh) * 100 : 0,
+      unit: 'kWh',
+      lowerIsBetter: false,
+      annual: `On-peak import ${base.onPeakImportKWh.toFixed(2)} -> ${active.onPeakImportKWh.toFixed(2)} kWh (16:00-21:00)`,
     },
     {
       title: 'Solar Self-Consumption',
@@ -1047,15 +1061,15 @@ function renderMLMetrics() {
     }),
   ]);
 
-  // Carbon group
+  // Carbon group (intensity displayed in standard g CO2/kWh; model trains in kg)
   const carbonGroup = el('div', { className: 'ml-metric-group' }, [
-    el('h3', { textContent: 'Carbon Intensity (kg CO2/kWh)' }),
+    el('h3', { textContent: 'Carbon Intensity (g CO2/kWh)' }),
     metricRow('Recursive R^2', m.carbon.metrics.r2, { good: m.carbon.metrics.r2 > 0.75, decimals: 4 }),
-    metricRow('Recursive MAE', m.carbon.metrics.mae, { suffix: ' kg', decimals: 4 }),
-    metricRow('Recursive RMSE', m.carbon.metrics.rmse, { suffix: ' kg', decimals: 4 }),
+    metricRow('Recursive MAE', m.carbon.metrics.mae * 1000, { suffix: ' gCO2/kWh', decimals: 1 }),
+    metricRow('Recursive RMSE', m.carbon.metrics.rmse * 1000, { suffix: ' gCO2/kWh', decimals: 1 }),
     metricRow('Persistence R^2', m.carbon.persistenceMetrics.r2, { decimals: 4 }),
-    metricRow('Persistence MAE', m.carbon.persistenceMetrics.mae, { suffix: ' kg', decimals: 4 }),
-    metricRow('Persistence RMSE', m.carbon.persistenceMetrics.rmse, { suffix: ' kg', decimals: 4 }),
+    metricRow('Persistence MAE', m.carbon.persistenceMetrics.mae * 1000, { suffix: ' gCO2/kWh', decimals: 1 }),
+    metricRow('Persistence RMSE', m.carbon.persistenceMetrics.rmse * 1000, { suffix: ' gCO2/kWh', decimals: 1 }),
     metricRow('Beats persistence?', m.carbon.metrics.r2 > m.carbon.persistenceMetrics.r2 ? 'Yes' : 'No', {
       good: m.carbon.metrics.r2 > m.carbon.persistenceMetrics.r2,
     }),

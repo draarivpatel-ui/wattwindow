@@ -2,7 +2,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildDataset, PRESET_ORDER, HOURS } from '../src/engine/presets.js';
-import { optimize, evaluateBaseline, compare } from '../src/engine/optimizer.js';
+import { optimize, evaluateBaseline, compare, computeOnPeakKWhShifted } from '../src/engine/optimizer.js';
 import {
   fnv1a32,
   scheduleToCSV,
@@ -166,6 +166,49 @@ describe('schedule CSV', () => {
   test('canonical CSV is identical to schedule CSV', () => {
     assert.equal(canonicalScheduleCSV(rows), csv);
   });
+
+  test('grid carbon intensity column is in gCO2/kWh (kg * 1000)', () => {
+    const header = lines[0].split(',');
+    const carbonIdx = header.indexOf('grid_carbon_g_per_kwh');
+    assert.ok(carbonIdx >= 0, 'grid_carbon_g_per_kwh column missing from header');
+    assert.equal(header.indexOf('grid_carbon_kg_per_kwh'), -1, 'old kg column should be gone');
+    for (let i = 1; i < 25; i++) {
+      const cols = lines[i].split(',');
+      const gPerKWh = parseFloat(cols[carbonIdx]);
+      const expectedG = rows[i - 1].carbonKG * 1000;
+      assert.ok(Math.abs(gPerKWh - expectedG) < 0.05, `row ${i}: ${gPerKWh} != ${expectedG}`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// On-peak kWh shifted (headline comparison metric)
+// ---------------------------------------------------------------------------
+describe('onPeakKWhShifted', () => {
+  test('computeOnPeakKWhShifted returns max(0, baseline - optimized)', () => {
+    assert.equal(computeOnPeakKWhShifted({ onPeakImportKWh: 10 }, { onPeakImportKWh: 4 }), 6);
+    assert.equal(computeOnPeakKWhShifted({ onPeakImportKWh: 4 }, { onPeakImportKWh: 10 }), 0);
+    assert.equal(computeOnPeakKWhShifted({ onPeakImportKWh: 5 }, { onPeakImportKWh: 5 }), 0);
+  });
+
+  for (const presetId of PRESET_ORDER) {
+    test(`${presetId}: compare() exposes onPeakKWhShifted matching telemetry delta`, () => {
+      const ds = buildDataset(presetId);
+      const { baseline, optimized, onPeakKWhShifted } = compare(ds);
+      const expected = Math.max(
+        0,
+        baseline.telemetry.onPeakImportKWh - optimized.telemetry.onPeakImportKWh
+      );
+      assert.ok(Math.abs(onPeakKWhShifted - expected) < 1e-9);
+      assert.ok(onPeakKWhShifted >= 0);
+    });
+
+    test(`${presetId}: optimized shifts a positive amount of on-peak kWh`, () => {
+      const ds = buildDataset(presetId);
+      const { onPeakKWhShifted } = compare(ds);
+      assert.ok(onPeakKWhShifted > 0, `expected positive shift, got ${onPeakKWhShifted}`);
+    });
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -177,8 +220,8 @@ describe('summary CSV', () => {
   const csv = summaryToCSV(baseline.telemetry, optimized.telemetry);
   const lines = csv.trim().split('\n');
 
-  test('has 6 lines (1 header + 5 metrics)', () => {
-    assert.equal(lines.length, 6);
+  test('has 7 lines (1 header + 6 metrics)', () => {
+    assert.equal(lines.length, 7);
   });
 
   test('header matches spec', () => {
@@ -197,23 +240,34 @@ describe('summary CSV', () => {
       'peak_import_kw',
       'solar_self_consumption_pct',
       'on_peak_import_kwh',
+      'on_peak_kwh_shifted',
     ]);
   });
 
   test('each row has 5 columns', () => {
-    for (let i = 1; i < 6; i++) {
+    for (let i = 1; i < 7; i++) {
       assert.equal(lines[i].split(',').length, 5);
     }
   });
 
   test('delta equals optimized minus baseline', () => {
-    for (let i = 1; i < 6; i++) {
+    for (let i = 1; i < 7; i++) {
       const cols = lines[i].split(',');
       const b = parseFloat(cols[1]);
       const o = parseFloat(cols[2]);
       const d = parseFloat(cols[3]);
       assert.ok(Math.abs(d - (o - b)) < 0.001, `row ${i}: delta ${d} != ${o} - ${b}`);
     }
+  });
+
+  test('on_peak_kwh_shifted equals max(0, baseline on-peak minus optimized on-peak)', () => {
+    const row = lines.slice(1).find((l) => l.startsWith('on_peak_kwh_shifted,'));
+    assert.ok(row, 'on_peak_kwh_shifted row missing');
+    const cols = row.split(',');
+    const shifted = parseFloat(cols[2]);
+    const expected = Math.max(0, baseline.telemetry.onPeakImportKWh - optimized.telemetry.onPeakImportKWh);
+    assert.ok(Math.abs(shifted - expected) < 0.001, `shifted ${shifted} != expected ${expected}`);
+    assert.ok(shifted >= 0, 'shifted must be non-negative');
   });
 });
 
@@ -254,6 +308,24 @@ describe('JSON report', () => {
     assert.ok(typeof report.ml.carbon.r2 === 'number');
     assert.equal(report.ml.trainDays, 42);
     assert.equal(report.ml.testDays, 18);
+  });
+
+  test('comparison section exposes onPeakKWhShifted and savings', () => {
+    const ds = buildDataset('winter_weekday');
+    const { baseline, optimized } = compare(ds);
+    const report = buildJSONReport(ds, baseline, optimized, null, 'abc12345');
+    assert.ok(report.comparison, 'comparison section missing');
+    const expectedShift = Math.max(
+      0,
+      baseline.telemetry.onPeakImportKWh - optimized.telemetry.onPeakImportKWh
+    );
+    assert.ok(Math.abs(report.comparison.onPeakKWhShifted - expectedShift) < 1e-9);
+    assert.ok(
+      Math.abs(report.comparison.billSavingsUSD - (baseline.telemetry.billUSD - optimized.telemetry.billUSD)) < 1e-9
+    );
+    assert.ok(
+      Math.abs(report.comparison.carbonSavingsKG - (baseline.telemetry.carbonKG - optimized.telemetry.carbonKG)) < 1e-9
+    );
   });
 });
 
