@@ -105,6 +105,10 @@ body {
   background: var(--accent);
   color: var(--accent-text);
   padding: 8px 16px;
+  /* WCAG 2.5.5 target size: never render below 44px tall on any viewport */
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
   z-index: 9999;
   border-radius: 0 0 var(--radius-sm) 0;
 }

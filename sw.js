@@ -1,8 +1,8 @@
-// WattWindow service worker. Scoped cache: wattwindow-v4 prefix only.
+// WattWindow service worker. Scoped cache: wattwindow-v5 prefix only.
 // Never deletes unrelated caches on shared origins.
 
 const CACHE_PREFIX = 'wattwindow-';
-const CACHE_NAME = CACHE_PREFIX + 'v4-static';
+const CACHE_NAME = CACHE_PREFIX + 'v5-static';
 
 const STATIC_ASSETS = [
   './',
@@ -20,22 +20,24 @@ const STATIC_ASSETS = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS))
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(STATIC_ASSETS))
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((names) =>
-      Promise.all(
-        names
-          .filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
-          .map((name) => caches.delete(name))
+    caches.keys()
+      .then((names) =>
+        Promise.all(
+          names
+            .filter((name) => name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME)
+            .map((name) => caches.delete(name))
+        )
       )
-    )
+      .then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -44,23 +46,37 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== location.origin) return;
 
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
+  // Every cache read and write goes through this one scoped handle; there is
+  // no origin-wide caches.match() anywhere in this worker. The whole pipeline
+  // is constructed synchronously during dispatch so event.waitUntil() below
+  // is registered before any .then() callback runs (waitUntil throws
+  // InvalidStateError when called after dispatch finishes).
+  const pipeline = caches.open(CACHE_NAME).then((cache) =>
+    cache.match(event.request, { ignoreSearch: true }).then((cached) => {
+      if (cached) return { response: cached, pendingWrite: null };
       // Navigation requests get a network fallback (and cache the result).
       // All other requests must already be pre-cached; otherwise fail cleanly.
-      if (event.request.mode === 'navigate') {
-        return fetch(event.request)
-          .then((response) => {
-            if (response.ok) {
-              const clone = response.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-            }
-            return response;
-          })
-          .catch(() => caches.match('./index.html'));
+      if (event.request.mode !== 'navigate') {
+        return { response: Response.error(), pendingWrite: null };
       }
-      return Response.error();
+      return fetch(event.request).then(
+        (response) => ({
+          response,
+          pendingWrite: response.ok ? cache.put(event.request, response.clone()) : null,
+        }),
+        () =>
+          cache.match('./index.html', { ignoreSearch: true }).then((fallback) => ({
+            response: fallback,
+            pendingWrite: null,
+          }))
+      );
     })
   );
+
+  // Registered synchronously during dispatch, never inside .then(). The
+  // chain flattens pendingWrite, so the worker stays alive until any
+  // cache.put() settles. No fire-and-forget cache writes.
+  event.waitUntil(pipeline.then((result) => result.pendingWrite || undefined));
+
+  event.respondWith(pipeline.then((result) => result.response));
 });

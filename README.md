@@ -45,7 +45,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 index.html              Single page, semantic HTML, zero external references
 styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v4 cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v5 cache prefix only)
 .nojekyll               0-byte file for GitHub Pages ES module support
 src/
   app.js                UI wiring: charts, grid, drag-drop, keyboard, tour, exports
@@ -61,6 +61,7 @@ tests/
   determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
   verdict.test.mjs      Verdict formatter: all presets, slider/drag states, zero NaN/undefined
   contrast.test.mjs     WCAG contrast ratios: all text pairs >= 4.5:1, border pairs >= 3.0:1, both themes
+  sw.test.mjs           Service worker contract: scoped v5 cache, ignoreSearch, synchronous waitUntil; skip-link 44px
 scripts/
   check.mjs             Static checks: syntax, URLs, Math.random, dashes, paths
 ```
@@ -191,8 +192,8 @@ Every schedule produces an FNV-1a 32-bit hash over the canonical CSV string. The
 ## Development
 
 ```
-npm test        # run 483 deterministic tests (node --test, zero dependencies)
-npm run check   # static checks: syntax, external URLs, Math.random, dashes, paths
+npm test        # run 497 deterministic tests (node --test, zero dependencies)
+npm run check   # 31 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
 ## AI disclosure
