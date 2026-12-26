@@ -37,7 +37,7 @@ Measured across all 4 scenario presets (see README for full verified numbers tab
 - **Carbon reduction**: 24-44% reduction in grid carbon across all presets
 - **Peak import reduction**: optimized peak import drops to 0.00 kW (from 13.10 kW baseline) on all presets
 - **On-peak energy shifted**: 28-35 kWh moved off the 16:00-21:00 peak window on every preset (headline before/after metric)
-- **Solar self-consumption**: maintained or improved on all presets
+- **Solar self-consumption**: maintained or improved on 3 of 4 presets (77.4%-100.0%), with a minor 1.5 percentage-point trade-off on Summer Heatwave Peak (49.5% to 48.0%) where the daily bill drops 76%
 - **ML forecast honesty**: ML-planned schedules evaluated on actuals have zero constraint violations and strictly beat baseline on bill across all 4 presets; the Value of Perfect Foresight gap is non-negative everywhere
 
 Target audience: any household on a time-of-use tariff with flexible loads and optional rooftop solar or a home battery. The app requires zero hardware, zero installation, and zero technical knowledge. Annualized savings are shown on every telemetry card.

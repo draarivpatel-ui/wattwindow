@@ -433,7 +433,7 @@ function renderTariffChart() {
     { color: 'var(--carbon)', label: `Carbon ${carbonMinG}-${carbonMaxG} gCO2/kWh`, x: padL + 400 },
   ];
   if (state.scheduleSource === 'ml') {
-    legendItems.push({ color: 'var(--solar-forecast)', label: 'ML forecast', x: padL + 540 });
+    legendItems.push({ color: 'var(--solar-forecast)', label: 'ML forecast', x: padL + 590 });
   }
   for (const item of legendItems) {
     svg.appendChild(svgEl('rect', { x: item.x, y: legendY - 8, width: 12, height: 3, fill: item.color, rx: 1 }));
