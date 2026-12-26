@@ -2,6 +2,10 @@
 
 Zero-backend, offline-first home energy optimizer built for **12 Days of AI** (AI for Planet category).
 
+Live at: https://aariv.xyz/wattwindow/
+
+Repo: https://github.com/draarivpatel-ui/wattwindow
+
 WattWindow shows a homeowner their hourly time-of-use tariff curve next to their rooftop solar curve, lets them drag flexible loads (EV, home battery, dishwasher, laundry, pool pump, water heater) across a 24-hour grid, and runs a deterministic optimizer that re-plans the whole day to cut both the electric bill and carbon emissions, with before/after telemetry and CSV export.
 
 ## Quick start

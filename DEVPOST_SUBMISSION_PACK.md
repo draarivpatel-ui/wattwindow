@@ -3,6 +3,8 @@
 **Hackathon**: 12 Days of AI (https://12-days-of-ai.devpost.com/)
 **Category**: AI for Planet (Environment & Sustainability)
 **Entry type**: Solo
+**Live Demo**: https://aariv.xyz/wattwindow/
+**Repo**: https://github.com/draarivpatel-ui/wattwindow
 
 ## Problem
 
