@@ -193,15 +193,7 @@ function recomputeAll() {
   // Baseline (always evaluated on actuals)
   state.baselineResult = evaluateBaseline(state.dataset);
 
-  // Current placements: start from baseline if none set
-  if (!state.placements) {
-    state.placements = buildBaselinePlacements(state.dataset);
-  }
-
-  // Solve flows for current placements (on actuals)
-  state.currentRows = solveFlows(state.placements, state.dataset);
-
-  // Optimized result
+  // Optimized result (computed first so placements can default to it)
   if (state.scheduleSource === 'ml' && state.mlForecast) {
     // ML mode: plan on forecast, evaluate placements on ACTUALS.
     // state.optimizedResult becomes the ML-realized result (honest assessment).
@@ -211,6 +203,24 @@ function recomputeAll() {
     // Oracle mode: plan and evaluate on actuals (perfect foresight)
     state.optimizedResult = optimize(state.dataset);
   }
+
+  // Current placements: default to optimized on first load so the verdict
+  // strip immediately shows baseline -> optimized savings (the first-10s hook).
+  // Once the user interacts (drag, baseline button, etc.), placements are
+  // explicitly set and this block is skipped.
+  if (!state.placements) {
+    const result = state.optimizedResult;
+    state.placements = {
+      ev: result.rows.map((r) => r.evKW),
+      dishwasher: result.rows.map((r) => r.dishwasherKW),
+      laundry: result.rows.map((r) => r.laundryKW),
+      pool_pump: result.rows.map((r) => r.poolPumpKW),
+      water_heater: result.rows.map((r) => r.waterHeaterKW),
+    };
+  }
+
+  // Solve flows for current placements (on actuals)
+  state.currentRows = solveFlows(state.placements, state.dataset);
 
   // Hash (over the displayed/detailed schedule rows)
   state.hash = scheduleHash(state.optimizedResult.rows);

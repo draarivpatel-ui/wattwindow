@@ -6,6 +6,8 @@ Live at: https://aariv.xyz/wattwindow/
 
 Repo: https://github.com/draarivpatel-ui/wattwindow
 
+Demo video: https://youtu.be/brpYKj9Itl0
+
 WattWindow shows a homeowner their hourly time-of-use tariff curve next to their rooftop solar curve, lets them drag flexible loads (EV, home battery, dishwasher, laundry, pool pump, water heater) across a 24-hour grid, and runs a deterministic optimizer that re-plans the whole day to cut both the electric bill and carbon emissions, with before/after telemetry and CSV export.
 
 ## Quick start
@@ -43,7 +45,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 index.html              Single page, semantic HTML, zero external references
 styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v3 cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v4 cache prefix only)
 .nojekyll               0-byte file for GitHub Pages ES module support
 src/
   app.js                UI wiring: charts, grid, drag-drop, keyboard, tour, exports
@@ -58,6 +60,7 @@ tests/
   engine.test.mjs       Presets, constraints, energy balance, battery, EV, windows, SoC trajectory
   determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
   verdict.test.mjs      Verdict formatter: all presets, slider/drag states, zero NaN/undefined
+  contrast.test.mjs     WCAG contrast ratios: all text pairs >= 4.5:1, border pairs >= 3.0:1, both themes
 scripts/
   check.mjs             Static checks: syntax, URLs, Math.random, dashes, paths
 ```
@@ -188,7 +191,7 @@ Every schedule produces an FNV-1a 32-bit hash over the canonical CSV string. The
 ## Development
 
 ```
-npm test        # run 414 deterministic tests (node --test, zero dependencies)
+npm test        # run 483 deterministic tests (node --test, zero dependencies)
 npm run check   # static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 

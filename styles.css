@@ -6,17 +6,17 @@
   --bg-sunken: #f1f5f9;
   --text: #0f172a;
   --text-secondary: #475569;
-  --text-muted: #64748b;
-  --border: #e2e8f0;
-  --border-strong: #cbd5e1;
+  --text-muted: #556273;
+  --border: #64748b;
+  --border-strong: #475569;
   --accent: #2563eb;
   --accent-hover: #1d4ed8;
   --accent-text: #ffffff;
-  --success: #16a34a;
+  --success: #166534;
   --success-bg: #dcfce7;
-  --warning: #d97706;
+  --warning: #b45309;
   --warning-bg: #fef3c7;
-  --danger: #dc2626;
+  --danger: #b91c1c;
   --danger-bg: #fee2e2;
   --peak-zone: rgba(239, 68, 68, 0.08);
   --peak-zone-border: rgba(239, 68, 68, 0.2);
@@ -30,7 +30,7 @@
   --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.1), 0 4px 10px rgba(0, 0, 0, 0.05);
   --radius: 12px;
   --radius-sm: 6px;
-  --verdict-good: #15803d;
+  --verdict-good: #166534;
   --verdict-bad: #b91c1c;
 }
 
@@ -41,11 +41,11 @@
   --text: #f1f5f9;
   --text-secondary: #cbd5e1;
   --text-muted: #94a3b8;
-  --border: #334155;
-  --border-strong: #475569;
-  --accent: #3b82f6;
-  --accent-hover: #60a5fa;
-  --accent-text: #ffffff;
+  --border: #7c8ba1;
+  --border-strong: #94a3b8;
+  --accent: #60a5fa;
+  --accent-hover: #93c5fd;
+  --accent-text: #0f172a;
   --success: #4ade80;
   --success-bg: #14532d;
   --warning: #fbbf24;
@@ -457,7 +457,7 @@ body {
   justify-content: center;
   font-size: 0.6rem;
   font-weight: 700;
-  color: #fff;
+  color: #020617;
   overflow: hidden;
 }
 .grid-cell.violation .block-fill {
@@ -810,5 +810,36 @@ body {
   }
   .verdict-delta {
     font-size: 0.75rem;
+  }
+
+  /* WCAG 2.5.5 touch targets: minimum 44x44px on mobile */
+  .btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 10px 20px;
+  }
+  .preset-btn {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 10px 16px;
+  }
+  .slider-label input[type='range'] {
+    height: 44px;
+  }
+  .radio-label {
+    min-height: 44px;
+    padding: 8px 0;
+  }
+  .radio-label input {
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+  }
+  .grid-cell.has-block {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .chart-bar {
+    min-height: 44px;
   }
 }

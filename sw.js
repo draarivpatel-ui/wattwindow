@@ -1,8 +1,8 @@
-// WattWindow service worker. Scoped cache: wattwindow-v3 prefix only.
+// WattWindow service worker. Scoped cache: wattwindow-v4 prefix only.
 // Never deletes unrelated caches on shared origins.
 
 const CACHE_PREFIX = 'wattwindow-';
-const CACHE_NAME = CACHE_PREFIX + 'v3-static';
+const CACHE_NAME = CACHE_PREFIX + 'v4-static';
 
 const STATIC_ASSETS = [
   './',
@@ -47,14 +47,20 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.match(event.request).then((cached) => {
       if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        // Cache successful same-origin responses
-        if (response.ok) {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
-      });
+      // Navigation requests get a network fallback (and cache the result).
+      // All other requests must already be pre-cached; otherwise fail cleanly.
+      if (event.request.mode === 'navigate') {
+        return fetch(event.request)
+          .then((response) => {
+            if (response.ok) {
+              const clone = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+            }
+            return response;
+          })
+          .catch(() => caches.match('./index.html'));
+      }
+      return Response.error();
     })
   );
 });
