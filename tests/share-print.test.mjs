@@ -1,0 +1,437 @@
+// WattWindow test suite: shareable plan link (#home= hash) and print shift card.
+// Covers: encode/decode round-trip across all presets and slider ranges,
+// malformed/hostile hash rejection (prototype pollution, unknown keys, NaN,
+// Infinity, huge numbers), print shift card content accuracy, and zero diff
+// in src/ and LICENSE (SHA-256 pinned to v4.1 HEAD 5524f79).
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+
+import {
+  encodePlanHash,
+  decodePlanHash,
+  parseLocationHash,
+  buildShareUrl,
+} from '../share.js';
+import { buildShiftCardModel, findRunWindows } from '../print-card.js';
+import { buildDataset, PRESETS, PRESET_ORDER } from '../src/engine/presets.js';
+import { optimize, evaluateBaseline } from '../src/engine/optimizer.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// ---------------------------------------------------------------------------
+// SHA-256 pinned hashes of src/ and LICENSE at v4.1 HEAD (5524f79).
+// Any modification to these files fails the zero-diff tests below.
+// ---------------------------------------------------------------------------
+
+const PINNED_HASHES = {
+  'src/app.js': '0f0e608871904b5a716ac5620f5e41cab1aa01e2a7374b6f302c0d71a696a1ea',
+  'src/engine/constraints.js': '499514aff5fac0245a61fad86387141a7d1c8456830b0ffb0f10e6ad91492da6',
+  'src/engine/export.js': 'aabf21c6044933fc03ec250a3be6a5af47b317baf0842c69279a6e9fe8fe8fc5',
+  'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
+  'src/engine/optimizer.js': '39f1db7f66edcc8cc5bdfce5dc3d74ed72573564f603243df361a8a41ccea0a5',
+  'src/engine/presets.js': 'a115ec53de7e0248669a8f82acef4f3f778cb0ae931594f6632a0a23850bdc24',
+  'src/engine/verdict.js': '0e494c5e8550fae5cafcd9e43465448872d3874a54a48ba8f22f3e09f5ba6aa4',
+  'LICENSE': '7c232d96fe3f7589c3b4830806743f1da9194ee0ea10ba34d8bab022e7052939',
+};
+
+function sha256File(relPath) {
+  const content = readFileSync(join(ROOT, relPath));
+  return createHash('sha256').update(content).digest('hex');
+}
+
+// ---------------------------------------------------------------------------
+// Zero diff in src/ and LICENSE
+// ---------------------------------------------------------------------------
+
+describe('zero diff: src/ and LICENSE unchanged from v4.1', () => {
+  for (const [relPath, expectedHash] of Object.entries(PINNED_HASHES)) {
+    test(`${relPath} SHA-256 matches pinned v4.1 hash`, () => {
+      const actual = sha256File(relPath);
+      assert.equal(actual, expectedHash, `${relPath} was modified; src/ and LICENSE must have zero diff`);
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// encodePlanHash / decodePlanHash round-trip
+// ---------------------------------------------------------------------------
+
+describe('plan hash encode/decode round-trip', () => {
+  const testStates = [];
+  for (const presetId of PRESET_ORDER) {
+    for (const peak of [0.10, 0.32, 0.50]) {
+      for (const offpeak of [0.04, 0.08, 0.20]) {
+        for (const lambda of [0, 0.5, 1]) {
+          for (const source of ['oracle', 'ml']) {
+            testStates.push({ presetId, peakPrice: peak, offpeakPrice: offpeak, lambda, scheduleSource: source });
+          }
+        }
+      }
+    }
+  }
+
+  test('round-trip across all presets and slider extremes', () => {
+    for (const state of testStates) {
+      const encoded = encodePlanHash(state);
+      const decoded = decodePlanHash(encoded);
+      assert.ok(decoded, `decode failed for ${encoded}`);
+      assert.equal(decoded.presetId, state.presetId);
+      assert.equal(decoded.peakPrice, state.peakPrice);
+      assert.equal(decoded.offpeakPrice, state.offpeakPrice);
+      assert.equal(decoded.lambda, state.lambda);
+      assert.equal(decoded.scheduleSource, state.scheduleSource);
+    }
+  });
+
+  test('encode produces compact deterministic output', () => {
+    const state = { presetId: 'winter_weekday', peakPrice: 0.32, offpeakPrice: 0.08, lambda: 0, scheduleSource: 'oracle' };
+    const a = encodePlanHash(state);
+    const b = encodePlanHash(state);
+    assert.equal(a, b, 'encoding is deterministic');
+    assert.equal(a, 'p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle');
+  });
+
+  test('encode clamps out-of-range values', () => {
+    const state = { presetId: 'winter_weekday', peakPrice: 99, offpeakPrice: -5, lambda: 7, scheduleSource: 'oracle' };
+    const decoded = decodePlanHash(encodePlanHash(state));
+    assert.ok(decoded);
+    assert.equal(decoded.peakPrice, 0.50, 'peak clamped to max');
+    assert.equal(decoded.offpeakPrice, 0.04, 'offpeak clamped to min');
+    assert.equal(decoded.lambda, 1, 'lambda clamped to max');
+  });
+
+  test('encode falls back to defaults for invalid input', () => {
+    const decoded = decodePlanHash(encodePlanHash({ presetId: 'nonexistent', peakPrice: NaN, offpeakPrice: undefined, lambda: null, scheduleSource: 'hacked' }));
+    assert.ok(decoded);
+    assert.equal(decoded.presetId, PRESET_ORDER[0]);
+    assert.equal(decoded.scheduleSource, 'oracle');
+  });
+
+  test('decoded result has null prototype (zero pollution surface)', () => {
+    const decoded = decodePlanHash('p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle');
+    assert.ok(decoded);
+    assert.equal(Object.getPrototypeOf(decoded), null);
+    assert.ok(Object.isFrozen(decoded));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// parseLocationHash
+// ---------------------------------------------------------------------------
+
+describe('parseLocationHash', () => {
+  test('parses a valid #home= hash', () => {
+    const result = parseLocationHash('#home=p:summer_heatwave&k:0.38&o:0.07&l:0.50&s:ml');
+    assert.ok(result);
+    assert.equal(result.presetId, 'summer_heatwave');
+    assert.equal(result.peakPrice, 0.38);
+    assert.equal(result.offpeakPrice, 0.07);
+    assert.equal(result.lambda, 0.50);
+    assert.equal(result.scheduleSource, 'ml');
+  });
+
+  test('returns null for non-#home= hashes', () => {
+    assert.equal(parseLocationHash('#section-chart'), null);
+    assert.equal(parseLocationHash('#main'), null);
+    assert.equal(parseLocationHash(''), null);
+    assert.equal(parseLocationHash('#'), null);
+  });
+
+  test('returns null for non-string input', () => {
+    assert.equal(parseLocationHash(null), null);
+    assert.equal(parseLocationHash(undefined), null);
+    assert.equal(parseLocationHash(42), null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildShareUrl
+// ---------------------------------------------------------------------------
+
+describe('buildShareUrl', () => {
+  test('builds a complete URL with #home= hash', () => {
+    const state = { presetId: 'ev_road_trip', peakPrice: 0.32, offpeakPrice: 0.08, lambda: 0.25, scheduleSource: 'ml' };
+    const url = buildShareUrl(state, 'https://aariv.xyz/wattwindow/');
+    assert.ok(url.startsWith('https://aariv.xyz/wattwindow/#home='));
+    assert.ok(url.includes('p:ev_road_trip'));
+    assert.ok(url.includes('s:ml'));
+  });
+
+  test('strips existing hash from base URL', () => {
+    const state = { presetId: 'winter_weekday', peakPrice: 0.32, offpeakPrice: 0.08, lambda: 0, scheduleSource: 'oracle' };
+    const url = buildShareUrl(state, 'https://example.com/app/#old=hash');
+    assert.ok(!url.includes('#old=hash'));
+    assert.ok(url.includes('#home='));
+    // Only one # in the result
+    assert.equal(url.split('#').length, 2);
+  });
+
+  test('round-trip: buildShareUrl then parseLocationHash recovers state', () => {
+    const state = { presetId: 'cloudy_low_solar', peakPrice: 0.30, offpeakPrice: 0.08, lambda: 0.75, scheduleSource: 'ml' };
+    const url = buildShareUrl(state, 'https://example.com/');
+    const hash = url.slice(url.indexOf('#'));
+    const decoded = parseLocationHash(hash);
+    assert.ok(decoded);
+    assert.equal(decoded.presetId, state.presetId);
+    assert.equal(decoded.peakPrice, state.peakPrice);
+    assert.equal(decoded.offpeakPrice, state.offpeakPrice);
+    assert.equal(decoded.lambda, state.lambda);
+    assert.equal(decoded.scheduleSource, state.scheduleSource);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Hostile / malformed hash rejection
+// ---------------------------------------------------------------------------
+
+describe('hostile hash rejection', () => {
+  const hostilePayloads = [
+    // Prototype pollution attempts
+    ['__proto__ injection as key', '__proto__:x&p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle'],
+    ['__proto__ as value', 'p:__proto__&k:0.32&o:0.08&l:0&s:oracle'],
+    ['constructor key', 'constructor:x&p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle'],
+    ['prototype key', 'prototype:x&p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle'],
+    ['toString key', 'toString:x&p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle'],
+    ['valueOf key', 'valueOf:x&p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle'],
+    ['hasOwnProperty key', 'hasOwnProperty:x&p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle'],
+    // Unknown keys
+    ['unknown key x', 'x:1&p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle'],
+    ['unknown key admin', 'admin:true&p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle'],
+    ['unknown key debug', 'p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle&debug:1'],
+    // NaN / Infinity / huge numbers
+    ['NaN peak', 'p:winter_weekday&k:NaN&o:0.08&l:0&s:oracle'],
+    ['NaN offpeak', 'p:winter_weekday&k:0.32&o:NaN&l:0&s:oracle'],
+    ['NaN lambda', 'p:winter_weekday&k:0.32&o:0.08&l:NaN&s:oracle'],
+    ['Infinity peak', 'p:winter_weekday&k:Infinity&o:0.08&l:0&s:oracle'],
+    ['-Infinity lambda', 'p:winter_weekday&k:0.32&o:0.08&l:-Infinity&s:oracle'],
+    ['huge number peak', 'p:winter_weekday&k:1e310&o:0.08&l:0&s:oracle'],
+    ['huge number lambda overflow', 'p:winter_weekday&k:0.32&o:0.08&l:1e310&s:oracle'],
+    ['huge number offpeak overflow', 'p:winter_weekday&k:0.32&o:1e310&l:0&s:oracle'],
+    // Invalid preset
+    ['unknown preset', 'p:hacked_preset&k:0.32&o:0.08&l:0&s:oracle'],
+    ['empty preset', 'p:&k:0.32&o:0.08&l:0&s:oracle'],
+    // Invalid schedule source
+    ['invalid source', 'p:winter_weekday&k:0.32&o:0.08&l:0&s:hacked'],
+    ['empty source', 'p:winter_weekday&k:0.32&o:0.08&l:0&s:'],
+    // Structural attacks
+    ['missing key', 'p:winter_weekday&k:0.32&o:0.08&l:0'],
+    ['duplicate key', 'p:winter_weekday&p:summer_heatwave&k:0.32&o:0.08&l:0&s:oracle'],
+    ['no colon', 'p&k:0.32&o:0.08&l:0&s:oracle'],
+    ['empty pair', 'p:winter_weekday&&k:0.32&o:0.08&l:0&s:oracle'],
+    ['empty string', ''],
+    ['just ampersands', '&&&&'],
+    ['too many pairs', 'p:a&k:1&o:2&l:3&s:oracle&x:1&y:2&z:3&w:4&v:5'],
+    ['absurdly long', 'p:' + 'A'.repeat(600) + '&k:0.32&o:0.08&l:0&s:oracle'],
+    ['script injection in preset', 'p:<script>alert(1)</script>&k:0.32&o:0.08&l:0&s:oracle'],
+    ['SQL injection in preset', "p:'; DROP TABLE users;--&k:0.32&o:0.08&l:0&s:oracle"],
+    ['null bytes', 'p:winter\x00weekday&k:0.32&o:0.08&l:0&s:oracle'],
+  ];
+
+  for (const [label, payload] of hostilePayloads) {
+    test(`rejects: ${label}`, () => {
+      const result = decodePlanHash(payload);
+      assert.equal(result, null, `expected null for hostile payload: ${label}`);
+    });
+  }
+
+  test('rejects non-string input', () => {
+    assert.equal(decodePlanHash(null), null);
+    assert.equal(decodePlanHash(undefined), null);
+    assert.equal(decodePlanHash(42), null);
+    assert.equal(decodePlanHash({}), null);
+    assert.equal(decodePlanHash(['p:winter_weekday']), null);
+  });
+
+  test('decode never throws on any input', () => {
+    const inputs = [null, undefined, '', 'x', '{}', '[]', 0, -1, NaN, Infinity, {}, [], () => {}, Symbol('x')];
+    for (const input of inputs) {
+      assert.doesNotThrow(() => decodePlanHash(input));
+    }
+  });
+
+  test('large but finite numbers are clamped, not rejected', () => {
+    // A large finite number is valid input; it gets range-clamped.
+    const result = decodePlanHash('p:winter_weekday&k:99999&o:0.08&l:99999&s:oracle');
+    assert.ok(result, 'finite large numbers are accepted and clamped');
+    assert.equal(result.peakPrice, 0.50, 'peak clamped to max');
+    assert.equal(result.lambda, 1, 'lambda clamped to max');
+  });
+
+  test('negative numbers are clamped to minimum', () => {
+    const result = decodePlanHash('p:winter_weekday&k:-5&o:-5&l:-5&s:oracle');
+    assert.ok(result, 'negative numbers are accepted and clamped');
+    assert.equal(result.peakPrice, 0.10, 'peak clamped to min');
+    assert.equal(result.offpeakPrice, 0.04, 'offpeak clamped to min');
+    assert.equal(result.lambda, 0, 'lambda clamped to min');
+  });
+
+  test('prototype pollution is impossible via decoded result', () => {
+    // Even if a blocked key somehow appeared, the null-prototype result
+    // object cannot pollute Object.prototype.
+    const result = decodePlanHash('p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle');
+    assert.ok(result);
+    assert.equal({}.polluted, undefined, 'Object.prototype is clean');
+    assert.equal(Object.prototype.polluted, undefined, 'Object.prototype is clean');
+    // Trying to set __proto__ on the result does nothing harmful
+    try {
+      result.__proto__ = { polluted: true };
+    } catch {}
+    assert.equal({}.polluted, undefined, 'Object.prototype still clean after __proto__ assignment attempt');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Print shift card model
+// ---------------------------------------------------------------------------
+
+describe('print shift card model', () => {
+  // Build real engine results for all presets and verify the card model.
+  for (const presetId of PRESET_ORDER) {
+    test(`${presetId}: model has correct structure and real savings`, () => {
+      const dataset = buildDataset(presetId, { lambda: 0 });
+      const baseline = evaluateBaseline(dataset);
+      const optimized = optimize(dataset);
+      const model = buildShiftCardModel(dataset, baseline, optimized);
+
+      // Basic structure
+      assert.equal(model.presetName, PRESETS[presetId].name);
+      assert.equal(model.peakHoursLabel, '16:00 to 21:00');
+      assert.ok(Array.isArray(model.appliances));
+      assert.ok(model.appliances.length > 0, 'at least one appliance has a run window');
+
+      // Savings are real numbers (optimized beats baseline)
+      assert.ok(model.billSavingsUSD > 0, `bill savings positive: ${model.billSavingsUSD}`);
+      assert.ok(model.carbonSavingsKG > 0, `carbon savings positive: ${model.carbonSavingsKG}`);
+      assert.ok(model.billSavingsLabel.startsWith('$'));
+      assert.ok(model.carbonSavingsLabel.endsWith('kg'));
+
+      // Every appliance entry has required fields
+      for (const app of model.appliances) {
+        assert.ok(app.name, 'appliance has a name');
+        assert.ok(app.powerLabel, 'appliance has a power label');
+        assert.ok(Array.isArray(app.runs) && app.runs.length > 0, 'appliance has run windows');
+        assert.equal(typeof app.overlapsPeak, 'boolean');
+        for (const run of app.runs) {
+          assert.match(run, /^\d{2}:00 to \d{2}:00$/, `run label format: ${run}`);
+        }
+      }
+    });
+
+    test(`${presetId}: peak overlap flag is accurately computed`, () => {
+      const dataset = buildDataset(presetId, { lambda: 0 });
+      const baseline = evaluateBaseline(dataset);
+      const optimized = optimize(dataset);
+      const model = buildShiftCardModel(dataset, baseline, optimized);
+
+      // Verify the overlapsPeak flag matches manual computation from placements.
+      for (const app of model.appliances) {
+        const placement = optimized.placements[app.id];
+        let manualOverlap = false;
+        for (let h = 0; h < 24; h++) {
+          if ((placement[h] || 0) > 1e-6 && h >= 16 && h < 21) {
+            manualOverlap = true;
+            break;
+          }
+        }
+        assert.equal(app.overlapsPeak, manualOverlap, `${app.name} overlapsPeak flag matches placement data`);
+      }
+
+      // The optimized plan must cost strictly less than baseline (the whole point).
+      assert.ok(
+        optimized.telemetry.billUSD < baseline.telemetry.billUSD,
+        `optimized bill $${optimized.telemetry.billUSD.toFixed(2)} < baseline $${baseline.telemetry.billUSD.toFixed(2)}`
+      );
+    });
+  }
+
+  test('model values match engine telemetry exactly', () => {
+    const dataset = buildDataset('winter_weekday', { lambda: 0 });
+    const baseline = evaluateBaseline(dataset);
+    const optimized = optimize(dataset);
+    const model = buildShiftCardModel(dataset, baseline, optimized);
+
+    const expectedBillSavings = baseline.telemetry.billUSD - optimized.telemetry.billUSD;
+    const expectedCarbonSavings = baseline.telemetry.carbonKG - optimized.telemetry.carbonKG;
+
+    assert.ok(Math.abs(model.billSavingsUSD - expectedBillSavings) < 1e-9);
+    assert.ok(Math.abs(model.carbonSavingsKG - expectedCarbonSavings) < 1e-9);
+    assert.equal(model.baselineBillLabel, `$${baseline.telemetry.billUSD.toFixed(2)}`);
+    assert.equal(model.optimizedBillLabel, `$${optimized.telemetry.billUSD.toFixed(2)}`);
+    assert.equal(model.baselineCarbonLabel, `${baseline.telemetry.carbonKG.toFixed(2)} kg`);
+    assert.equal(model.optimizedCarbonLabel, `${optimized.telemetry.carbonKG.toFixed(2)} kg`);
+  });
+
+  test('model contains no NaN or undefined anywhere', () => {
+    for (const presetId of PRESET_ORDER) {
+      const dataset = buildDataset(presetId, { lambda: 0.5 });
+      const baseline = evaluateBaseline(dataset);
+      const optimized = optimize(dataset);
+      const model = buildShiftCardModel(dataset, baseline, optimized);
+      const json = JSON.stringify(model);
+      assert.ok(!json.includes('null'), `${presetId}: no null values`);
+      assert.ok(!json.includes('NaN'), `${presetId}: no NaN values`);
+      assert.ok(!json.includes('undefined'), `${presetId}: no undefined values`);
+      assert.ok(!json.includes('Infinity'), `${presetId}: no Infinity values`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// findRunWindows
+// ---------------------------------------------------------------------------
+
+describe('findRunWindows', () => {
+  test('finds a single contiguous block', () => {
+    const placement = new Array(24).fill(0);
+    placement[10] = 1.5;
+    placement[11] = 1.5;
+    const runs = findRunWindows(placement, { type: 'block' });
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0].start, 10);
+    assert.equal(runs[0].end, 12);
+    assert.equal(runs[0].label, '10:00 to 12:00');
+  });
+
+  test('finds multiple separate runs', () => {
+    const placement = new Array(24).fill(0);
+    placement[2] = 7.2;
+    placement[3] = 7.2;
+    placement[14] = 7.2;
+    const runs = findRunWindows(placement, { type: 'splittable' });
+    assert.equal(runs.length, 2);
+    assert.equal(runs[0].label, '02:00 to 04:00');
+    assert.equal(runs[1].label, '14:00 to 15:00');
+  });
+
+  test('handles empty placement', () => {
+    const runs = findRunWindows(new Array(24).fill(0), { type: 'block' });
+    assert.equal(runs.length, 0);
+  });
+
+  test('handles run wrapping past midnight', () => {
+    const placement = new Array(24).fill(0);
+    placement[23] = 4.0;
+    placement[0] = 4.0;
+    placement[1] = 4.0;
+    // Hour 23 and hours 0-1 are NOT contiguous in array order (23 is last,
+    // 0 is first), so they appear as two separate runs. This is correct
+    // behavior for display purposes: the card shows "23:00 to 24:00" and
+    // "00:00 to 02:00" as separate lines.
+    const runs = findRunWindows(placement, { type: 'block' });
+    assert.equal(runs.length, 2);
+  });
+
+  test('handles run ending at hour 24', () => {
+    const placement = new Array(24).fill(0);
+    placement[22] = 1.0;
+    placement[23] = 1.0;
+    const runs = findRunWindows(placement, { type: 'block' });
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0].label, '22:00 to 00:00');
+  });
+});

@@ -48,6 +48,8 @@ const jsFiles = [
   ...walk(join(ROOT, 'tests'), ['.js', '.mjs']),
   ...walk(join(ROOT, 'scripts'), ['.js', '.mjs']),
   join(ROOT, 'sw.js'),
+  join(ROOT, 'share.js'),
+  join(ROOT, 'print-card.js'),
 ].filter((f) => existsSync(f));
 
 for (const f of jsFiles) {
@@ -68,6 +70,8 @@ const runtimeFiles = [
   join(ROOT, 'index.html'),
   join(ROOT, 'styles.css'),
   join(ROOT, 'sw.js'),
+  join(ROOT, 'share.js'),
+  join(ROOT, 'print-card.js'),
   join(ROOT, 'manifest.webmanifest'),
 ].filter((f) => existsSync(f));
 
@@ -143,6 +147,8 @@ const docFiles = [
   join(ROOT, 'index.html'),
   join(ROOT, 'styles.css'),
   join(ROOT, 'sw.js'),
+  join(ROOT, 'share.js'),
+  join(ROOT, 'print-card.js'),
   ...walk(join(ROOT, 'src'), ['.js']),
   ...walk(join(ROOT, 'tests'), ['.js', '.mjs']),
 ].filter((f) => existsSync(f));
@@ -189,7 +195,11 @@ if (!existsSync(licensePath)) {
 // 8. ES module named-import export resolution
 // ---------------------------------------------------------------------------
 console.log('\n== ES module import/export resolution ==');
-const srcFiles = walk(join(ROOT, 'src'), ['.js']);
+const srcFiles = [
+  ...walk(join(ROOT, 'src'), ['.js']),
+  join(ROOT, 'share.js'),
+  join(ROOT, 'print-card.js'),
+].filter((f) => existsSync(f));
 
 // Build export map per file
 const exportMap = new Map();

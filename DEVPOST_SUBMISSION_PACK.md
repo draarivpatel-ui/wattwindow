@@ -71,19 +71,23 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 ## Technical highlights
 
 - **Zero runtime dependencies**: plain HTML, CSS, and ES modules. No Vite, no React, no npm packages, no CDN fonts, no external URLs.
-- **503 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, and more.
-- **Static check script** (31 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
+- **503 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy, and zero src/ diff verification, and more. **575 tests total** as of v5.
+- **Static check script** (36 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
 - **Performance**: optimizer runs in under 50 ms for the full 24-hour horizon.
 - **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels, keyboard-operable schedule grid with live screen-reader announcements.
-- **Offline-first PWA**: scoped service worker (`wattwindow-v6` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
+- **Offline-first PWA**: scoped service worker (`wattwindow-v7` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
+- **Zero-backend sharing**: "Copy Plan Link" encodes the full household plan into a validated URL hash. No server, no account, no database. The link itself is the state.
+- **Printable shift card**: one click renders an ink-friendly refrigerator card with tonight's optimized appliance windows, exact dollar and CO2 savings, and peak hours to skip.
 
 ## Repository structure
 
 ```
 index.html              Single-page app, semantic HTML
-styles.css              Light + dark themes, zero external fonts
+styles.css              Light + dark themes, zero external fonts, @media print card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker
+sw.js                   Scoped service worker (v7 cache)
+share.js                Shareable plan link (#home= hash) + Copy button
+print-card.js           Printable refrigerator shift card
 .nojekyll               GitHub Pages ES module support
 LICENSE                 MIT
 README.md               Full documentation with verified numbers
@@ -96,7 +100,7 @@ src/
     ml-forecast.js      Ridge Regression forecaster + recursive eval
     export.js           CSV + JSON + FNV-1a hash
     verdict.js          Pure live-verdict formatter
-tests/                  503 deterministic tests (engine, determinism-ml, verdict, contrast, sw)
+tests/                  575 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print)
 scripts/check.mjs       Static analysis checks
 ```
 

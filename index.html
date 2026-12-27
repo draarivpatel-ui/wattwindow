@@ -145,6 +145,8 @@
         <button id="export-schedule-csv" class="btn btn-secondary">Download Schedule CSV</button>
         <button id="export-summary-csv" class="btn btn-secondary">Download Summary CSV</button>
         <button id="export-json" class="btn btn-secondary">Download JSON Report</button>
+        <button id="copy-plan-link-btn" class="btn btn-secondary">Copy Plan Link</button>
+        <button id="print-shift-card-btn" class="btn btn-secondary">Print Shift Card</button>
       </div>
       <div class="hash-display">
         <span class="hash-label">Reproducibility Hash (FNV-1a):</span>
@@ -153,6 +155,9 @@
     </section>
 
   </main>
+
+  <!-- Print-only refrigerator shift card. Hidden on screen, shown by @media print. -->
+  <section id="print-shift-card" class="print-shift-card" aria-hidden="true"></section>
 
   <!-- Product tour overlay -->
   <div id="demo-overlay" class="demo-overlay" hidden>
@@ -187,5 +192,7 @@
   </footer>
 
   <script type="module" src="src/app.js"></script>
+  <script type="module" src="share.js"></script>
+  <script type="module" src="print-card.js"></script>
 </body>
 </html>

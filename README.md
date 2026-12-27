@@ -34,6 +34,8 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 - **Live verdict strip**: compact engine-computed takeaway at the top of the page showing daily bill before/after with percent drop, on-peak kWh shifted, and daily CO2 impact; updates reactively on preset switch, drag, slider move, optimize, and reset
 - **Before/after telemetry cards**: bill, carbon, peak import, on-peak kWh shifted, solar self-consumption, each with delta and percent change
 - **CSV + JSON export**: 19-column schedule CSV, 6-row summary CSV, full JSON report with a comparison section (on-peak kWh shifted, bill and carbon savings)
+- **Zero-backend shareable plan link**: "Copy Plan Link" button encodes the active preset, tariff sliders, carbon weight, and schedule source into a compact validated `#home=...` URL hash. Strict key whitelist, range clamping, zero prototype pollution, graceful silent dismissal of malformed hashes. Recipients open the link and see the exact same plan.
+- **Printable refrigerator shift card**: "Print Shift Card" button renders an ink-friendly 1-page card via `@media print` showing tonight's optimized run window for each appliance, exact avoided kg CO2 and bill savings vs naive evening timing, and the grid peak hours to skip. All values rendered via pure `textContent` (zero XSS).
 - **FNV-1a reproducibility hash**: same input always produces the same schedule hash, shown in the footer
 - **6-step interactive product tour** with a reset button for reproducible live runs
 - **Light/dark theme**, WCAG AA contrast, `prefers-reduced-motion` support, zero external URLs
@@ -43,9 +45,11 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 
 ```
 index.html              Single page, semantic HTML, zero external references
-styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts
+styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts, @media print shift card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v6 cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v7 cache prefix only)
+share.js                Zero-backend shareable plan link (#home= hash encode/decode + Copy button)
+print-card.js           Printable refrigerator shift card (pure model + @media print rendering)
 .nojekyll               0-byte file for GitHub Pages ES module support
 src/
   app.js                UI wiring: charts, grid, drag-drop, keyboard, tour, exports
@@ -61,7 +65,8 @@ tests/
   determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
   verdict.test.mjs      Verdict formatter: all presets, slider/drag states, zero NaN/undefined
   contrast.test.mjs     WCAG contrast ratios: all text pairs >= 4.5:1, border pairs >= 3.0:1, both themes
-  sw.test.mjs           Service worker contract: scoped v6 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
+  sw.test.mjs           Service worker contract: scoped v7 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
+  share-print.test.mjs  Plan hash round-trip, hostile hash rejection, print card accuracy, zero src/ diff
 scripts/
   check.mjs             Static checks: syntax, URLs, Math.random, dashes, paths
 ```
@@ -192,8 +197,8 @@ Every schedule produces an FNV-1a 32-bit hash over the canonical CSV string. The
 ## Development
 
 ```
-npm test        # run 503 deterministic tests (node --test, zero dependencies)
-npm run check   # 31 static checks: syntax, external URLs, Math.random, dashes, paths
+npm test        # run 575 deterministic tests (node --test, zero dependencies)
+npm run check   # 36 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
 ## AI disclosure
