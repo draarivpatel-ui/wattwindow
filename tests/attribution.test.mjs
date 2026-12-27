@@ -498,3 +498,32 @@ describe('core engine zero-diff (optimizer, constraints, presets, ml-forecast, L
     }
   });
 });
+
+describe('envelope transparency and SVG contrast safety', () => {
+  test('rawBillUSD, rawCarbonKG, and bestSourceTierId are populated and surfaced on envelope inheritance', () => {
+    const result = computeStorageAttribution(buildDataset('winter_weekday'), { lambda: 0.5 });
+    for (const tier of result.tiers) {
+      assert.ok(Number.isFinite(tier.rawBillUSD), `${tier.id} rawBillUSD must be finite`);
+      assert.ok(Number.isFinite(tier.rawCarbonKG), `${tier.id} rawCarbonKG must be finite`);
+      assert.ok(typeof tier.bestSourceTierId === 'string' && tier.bestSourceTierId.length > 0);
+      assert.ok(tier.billUSD <= tier.rawBillUSD + 1e-9, `${tier.id} envelope bill must not exceed raw bill`);
+    }
+    const cards = buildAttributionCards(result);
+    const doubleTier = result.tiers[2];
+    if (doubleTier.bestSourceTierId !== doubleTier.id) {
+      assert.ok(
+        cards[2].detailLabel.includes('envelope') && cards[2].detailLabel.includes('raw'),
+        'UI card detailLabel must disclose envelope inheritance when raw greedy run landed higher'
+      );
+    }
+  });
+
+  test('attribution SVG chart uses theme-safe CSS tokens instead of hardcoded white bar labels', () => {
+    const appSrc = readFileSync(join(ROOT, 'src/app.js'), 'utf8');
+    const fnStart = appSrc.indexOf('function renderAttribution');
+    const fnEnd = appSrc.indexOf('// Attribution cards:', fnStart);
+    const chartBlock = appSrc.slice(fnStart, fnEnd);
+    assert.ok(!chartBlock.includes("'#ffffff'") && !chartBlock.includes('"#ffffff"'), 'attribution chart must not hardcode #ffffff labels');
+    assert.ok(chartBlock.includes("fill: 'var(--text-muted)'"), 'carbon label must use theme-safe --text-muted token');
+  });
+});

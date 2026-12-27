@@ -1161,7 +1161,7 @@ function renderAttributionComparator() {
     // Bill value label above bar
     const valueLabel = svgEl('text', {
       x: cx,
-      y: y - 6,
+      y: y - 18,
       'text-anchor': 'middle',
       'font-size': '13',
       'font-weight': '700',
@@ -1169,6 +1169,18 @@ function renderAttributionComparator() {
     });
     valueLabel.textContent = formatUSD(d.billUSD);
     svg.appendChild(valueLabel);
+
+    // Carbon label directly below bill label above bar (uses theme-safe muted text >= 4.5:1)
+    const carbonLabel = svgEl('text', {
+      x: cx,
+      y: y - 5,
+      'text-anchor': 'middle',
+      'font-size': '10',
+      fill: 'var(--text-muted)',
+      'font-weight': '600',
+    });
+    carbonLabel.textContent = formatKG(d.carbonKG);
+    svg.appendChild(carbonLabel);
 
     // Tier label below bar
     const nameLabel = svgEl('text', {
@@ -1192,20 +1204,6 @@ function renderAttributionComparator() {
     });
     subLabel.textContent = d.sublabel;
     svg.appendChild(subLabel);
-
-    // Carbon label inside bar (if bar is tall enough)
-    if (barH > 30) {
-      const carbonLabel = svgEl('text', {
-        x: cx,
-        y: y + barH / 2 + 4,
-        'text-anchor': 'middle',
-        'font-size': '10',
-        fill: '#ffffff',
-        'font-weight': '600',
-      });
-      carbonLabel.textContent = formatKG(d.carbonKG);
-      svg.appendChild(carbonLabel);
-    }
   }
 
   // Axis label

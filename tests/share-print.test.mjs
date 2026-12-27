@@ -34,7 +34,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ---------------------------------------------------------------------------
 
 const PINNED_HASHES = {
-  'src/app.js': '238302c58600d7b8f13423a532cbafe19b548723bd8eaf60bec7181fd06c2946',
+  'src/app.js': 'b07a0990b7717954069a01ca89c5a436d4bc64a0ba914d5e19a67c4b4ef5c46e',
   'src/engine/constraints.js': '499514aff5fac0245a61fad86387141a7d1c8456830b0ffb0f10e6ad91492da6',
   'src/engine/export.js': 'aabf21c6044933fc03ec250a3be6a5af47b317baf0842c69279a6e9fe8fe8fc5',
   'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',

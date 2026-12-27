@@ -110,12 +110,13 @@ export function computeStorageAttribution(dataset) {
     };
   });
 
-  // Apply running minimum: tier N shows the best (lowest) bill and carbon
-  // across all tiers 0..N. This guarantees monotonicity:
-  //   tier[2].billUSD <= tier[1].billUSD <= tier[0].billUSD <= baseline.billUSD
-  // and similarly for carbon. The physical justification: with N kWh of
-  // storage you can always operate within a smaller envelope, so the best
-  // achievable with N kWh is at least as good as with any M < N kWh.
+  // Apply a bill-ordered running minimum envelope: tier N reports the lowest
+  // daily bill found across all tiers 0..N, carrying that envelope tier's
+  // coupled carbon, peak, and solar metrics. This guarantees non-increasing
+  // daily bill across tiers (tier[2].billUSD <= tier[1].billUSD <= tier[0].billUSD)
+  // because a larger battery can always be operated within a smaller capacity
+  // envelope. Raw single-tier optimizer outputs stay preserved on rawBillUSD,
+  // rawCarbonKG, and bestSourceTierId for full transparency.
   const tiers = rawResults.map((raw, index) => {
     let bestBill = raw.rawBillUSD;
     let bestCarbon = raw.rawCarbonKG;
@@ -224,6 +225,14 @@ export function buildAttributionCards(attributionResult) {
   const tiers = attributionResult.tiers;
   const baseline = attributionResult.baseline;
 
+  const tierById = new Map(tiers.map((t) => [t.id, t]));
+  const envelopeNote = (tier) => {
+    if (tier.bestSourceTierId === tier.id) return '';
+    const src = tierById.get(tier.bestSourceTierId);
+    const srcLabel = src ? src.label : tier.bestSourceTierId;
+    return ` (holds ${srcLabel} envelope; raw ${tier.label} greedy run ${formatUSD(tier.rawBillUSD)})`;
+  };
+
   return [
     {
       id: 'shift_only',
@@ -251,7 +260,7 @@ export function buildAttributionCards(attributionResult) {
       carbonLabel: formatKG(a.batteryAddedCarbonSavingsKG),
       annualizedBillLabel: `${formatUSD(a.annualizedBatteryAddedBillSavingsUSD)}/yr`,
       annualizedCarbonLabel: `${formatKG(a.annualizedBatteryAddedCarbonSavingsKG)}/yr`,
-      detailLabel: `${formatUSD(tiers[0].billUSD)} shifting only -> ${formatUSD(tiers[1].billUSD)} with 10 kWh battery`,
+      detailLabel: `${formatUSD(tiers[0].billUSD)} shifting only -> ${formatUSD(tiers[1].billUSD)} with 10 kWh battery${envelopeNote(tiers[1])}`,
     },
     {
       id: 'double_storage',
@@ -265,7 +274,7 @@ export function buildAttributionCards(attributionResult) {
       carbonLabel: formatKG(a.doubleAddedCarbonSavingsKG),
       annualizedBillLabel: `${formatUSD(a.annualizedDoubleAddedBillSavingsUSD)}/yr`,
       annualizedCarbonLabel: `${formatKG(a.annualizedDoubleAddedCarbonSavingsKG)}/yr`,
-      detailLabel: `${formatUSD(tiers[1].billUSD)} with 10 kWh -> ${formatUSD(tiers[2].billUSD)} with 20 kWh`,
+      detailLabel: `${formatUSD(tiers[1].billUSD)} with 10 kWh -> ${formatUSD(tiers[2].billUSD)} with 20 kWh${envelopeNote(tiers[2])}`,
     },
   ];
 }

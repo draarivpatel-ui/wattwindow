@@ -73,7 +73,7 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 ## Technical highlights
 
 - **Zero runtime dependencies**: plain HTML, CSS, and ES modules. No Vite, no React, no npm packages, no CDN fonts, no external URLs.
-- **706 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy, zero src/ diff verification, 3-tier storage attribution monotonicity and exact breakdown, and more. **706 tests total** as of v6.
+- **708 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy, zero src/ diff verification, 3-tier storage attribution monotonicity and exact breakdown, and more. **708 tests total** as of v6.
 - **Static check script** (39 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
 - **Performance**: optimizer runs in under 50 ms for the full 24-hour horizon.
 - **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels, keyboard-operable schedule grid with live screen-reader announcements.
@@ -103,7 +103,7 @@ src/
     export.js           CSV + JSON + FNV-1a hash
     verdict.js          Pure live-verdict formatter
     attribution.js      3-tier storage attribution comparator
-tests/                  706 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print, attribution)
+tests/                  708 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print, attribution)
 scripts/check.mjs       Static analysis checks
 ```
 

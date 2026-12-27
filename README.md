@@ -239,7 +239,7 @@ On Winter Peak Weekday and Summer Heatwave Peak, doubling storage from 10 kWh to
 ## Development
 
 ```
-npm test        # run 706 deterministic tests (node --test, zero dependencies)
+npm test        # run 708 deterministic tests (node --test, zero dependencies)
 npm run check   # 39 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
