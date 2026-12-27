@@ -24,6 +24,7 @@ An on-device Ridge Regression model, trained in-browser on 60 days of seeded syn
 3. **Honest on-device ML with zero target leakage**: a genuine Ridge Regression model (closed-form normal equations solved via Gaussian elimination with partial pivoting) trained in the browser. The forecast context builder reads only day-ahead weather forecast data, never realized solar or carbon (verified by unit tests with nulled actuals). Held-out metrics use recursive 24-hour rollout matching the deployment regime, displayed alongside a zero-leakage persistence baseline.
 4. **Honest forecast-vs-oracle comparison**: the ML-planned schedule is evaluated against realized actuals (not against forecast numbers), and the "Value of Perfect Foresight" gap is computed on the same actuals for both schedules, making the cost of uncertainty tangible and honest.
 5. **Interactive drag-and-drop constraint validation**: appliance blocks snap to hours, violations render in red with human-readable reasons, telemetry recalculates instantly. Fully keyboard-operable with screen-reader support.
+6. **Storage & Shifting Attribution Comparator**: runs the deterministic optimizer live across 3 storage configurations (0 kWh, 10 kWh, 20 kWh) on the active scenario. Separates "Smart Appliance Shifting Savings" from "Additional Home Battery Savings" with exact engine-computed numbers, an inline SVG comparison chart, and 3 attribution cards. Answers the #1 homeowner question: "How much of my savings comes from smart shifting alone vs adding a home battery?" Monotonicity guaranteed by construction (best-achievable-with-at-most-N-kWh). Included in the printable shift card and JSON export.
 
 ## Impact
 
@@ -42,6 +43,7 @@ Measured across all 4 scenario presets (see README for full verified numbers tab
 - **On-peak energy shifted**: 28-35 kWh moved off the 16:00-21:00 peak window on every preset (headline before/after metric)
 - **Solar self-consumption**: maintained or improved on 3 of 4 presets (77.4%-100.0%), with a minor 1.5 percentage-point trade-off on Summer Heatwave Peak (49.5% to 48.0%) where the daily bill drops 76%
 - **ML forecast honesty**: ML-planned schedules evaluated on actuals have zero constraint violations and strictly beat baseline on bill across all 4 presets; the Value of Perfect Foresight gap is non-negative everywhere
+- **Storage attribution** (new in v6): smart shifting alone delivers 57-87% of total bill savings depending on preset. On Winter Peak Weekday, shifting saves $7.15/day ($2,611/yr) while adding a 10 kWh battery saves an additional $1.12/day ($407/yr). Doubling to 20 kWh adds $0.00/day on Winter and Summer presets (the optimizer already captures all arbitrage with 10 kWh) but adds $0.82/day on EV Road-Trip Night and $0.71/day on Cloudy Low-Solar Day. This gives homeowners the exact data they need to decide whether a battery purchase is worth it for their specific tariff and usage pattern.
 
 Target audience: any household on a time-of-use tariff with flexible loads and optional rooftop solar or a home battery. The app requires zero hardware, zero installation, and zero technical knowledge. Annualized savings are shown on every telemetry card.
 
@@ -71,11 +73,11 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 ## Technical highlights
 
 - **Zero runtime dependencies**: plain HTML, CSS, and ES modules. No Vite, no React, no npm packages, no CDN fonts, no external URLs.
-- **503 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy, and zero src/ diff verification, and more. **575 tests total** as of v5.
-- **Static check script** (36 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
+- **706 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy, zero src/ diff verification, 3-tier storage attribution monotonicity and exact breakdown, and more. **706 tests total** as of v6.
+- **Static check script** (39 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
 - **Performance**: optimizer runs in under 50 ms for the full 24-hour horizon.
 - **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels, keyboard-operable schedule grid with live screen-reader announcements.
-- **Offline-first PWA**: scoped service worker (`wattwindow-v7` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
+- **Offline-first PWA**: scoped service worker (`wattwindow-v8` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
 - **Zero-backend sharing**: "Copy Plan Link" encodes the full household plan into a validated URL hash. No server, no account, no database. The link itself is the state.
 - **Printable shift card**: one click renders an ink-friendly refrigerator card with tonight's optimized appliance windows, exact dollar and CO2 savings, and peak hours to skip.
 
@@ -85,9 +87,9 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 index.html              Single-page app, semantic HTML
 styles.css              Light + dark themes, zero external fonts, @media print card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (v7 cache)
+sw.js                   Scoped service worker (v8 cache)
 share.js                Shareable plan link (#home= hash) + Copy button
-print-card.js           Printable refrigerator shift card
+print-card.js           Printable refrigerator shift card (incl. attribution breakdown)
 .nojekyll               GitHub Pages ES module support
 LICENSE                 MIT
 README.md               Full documentation with verified numbers
@@ -100,7 +102,8 @@ src/
     ml-forecast.js      Ridge Regression forecaster + recursive eval
     export.js           CSV + JSON + FNV-1a hash
     verdict.js          Pure live-verdict formatter
-tests/                  575 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print)
+    attribution.js      3-tier storage attribution comparator
+tests/                  706 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print, attribution)
 scripts/check.mjs       Static analysis checks
 ```
 

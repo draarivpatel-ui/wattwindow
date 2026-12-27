@@ -1,8 +1,8 @@
-// WattWindow service worker. Scoped cache: wattwindow-v7 prefix only.
+// WattWindow service worker. Scoped cache: wattwindow-v8 prefix only.
 // Never deletes unrelated caches on shared origins.
 
 const CACHE_PREFIX = 'wattwindow-';
-const CACHE_NAME = CACHE_PREFIX + 'v7-static';
+const CACHE_NAME = CACHE_PREFIX + 'v8-static';
 
 const STATIC_ASSETS = [
   './',
@@ -16,6 +16,7 @@ const STATIC_ASSETS = [
   './src/engine/ml-forecast.js',
   './src/engine/export.js',
   './src/engine/verdict.js',
+  './src/engine/attribution.js',
   './share.js',
   './print-card.js',
 ];

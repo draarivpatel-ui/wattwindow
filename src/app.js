@@ -20,6 +20,7 @@ import {
 } from './engine/optimizer.js';
 import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './engine/ml-forecast.js';
 import { buildVerdictSegments, formatVerdictHeadline } from './engine/verdict.js';
+import { computeStorageAttribution, buildAttributionCards, formatUSD, formatKG, formatKW } from './engine/attribution.js';
 import {
   scheduleToCSV,
   summaryToCSV,
@@ -44,6 +45,7 @@ const state = {
   mlModels: null,
   mlForecast: null, // { solarForecast, carbonForecast }
   mlEvalResult: null, // { oracle, mlPlanned, mlRealized, forecastDataset } when scheduleSource==='ml'
+  attributionResult: null, // { baseline, tiers, attribution } from computeStorageAttribution
   hash: '',
   demoStep: -1, // -1 = demo not active
   theme: 'light',
@@ -225,12 +227,16 @@ function recomputeAll() {
   // Hash (over the displayed/detailed schedule rows)
   state.hash = scheduleHash(state.optimizedResult.rows);
 
+  // Storage attribution: run optimizer across 3 storage tiers on the active dataset
+  state.attributionResult = computeStorageAttribution(state.dataset);
+
   // Render everything
   renderVerdict();
   renderTariffChart();
   renderScheduleGrid();
   renderBatteryChart();
   renderTelemetry();
+  renderAttributionComparator();
   renderMLMetrics();
   renderHash();
   renderForecastValue();
@@ -1067,6 +1073,183 @@ function renderTelemetry() {
 }
 
 // ---------------------------------------------------------------------------
+// Storage & Shifting Attribution Comparator
+// ---------------------------------------------------------------------------
+function renderAttributionComparator() {
+  const svg = $('attribution-chart');
+  const cardsContainer = $('attribution-cards');
+  if (!svg || !cardsContainer || !state.attributionResult) return;
+
+  svg.innerHTML = '';
+  cardsContainer.innerHTML = '';
+
+  const result = state.attributionResult;
+  const { baseline, tiers } = result;
+
+  // -------------------------------------------------------------------------
+  // SVG bar chart: daily bill across baseline + 3 storage tiers
+  // -------------------------------------------------------------------------
+  const W = 960;
+  const H = 300;
+  const padL = 64;
+  const padR = 24;
+  const padT = 48;
+  const padB = 56;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const data = [
+    { label: 'Baseline', sublabel: 'Unoptimized', billUSD: baseline.billUSD, carbonKG: baseline.carbonKG, fill: 'var(--danger)' },
+    { label: tiers[0].label, sublabel: tiers[0].sublabel, billUSD: tiers[0].billUSD, carbonKG: tiers[0].carbonKG, fill: 'var(--accent)' },
+    { label: tiers[1].label, sublabel: tiers[1].sublabel, billUSD: tiers[1].billUSD, carbonKG: tiers[1].carbonKG, fill: 'var(--battery)' },
+    { label: tiers[2].label, sublabel: tiers[2].sublabel, billUSD: tiers[2].billUSD, carbonKG: tiers[2].carbonKG, fill: 'var(--success)' },
+  ];
+
+  const maxBill = Math.max(...data.map((d) => d.billUSD)) * 1.15;
+  const barSlotW = plotW / data.length;
+  const barW = Math.min(barSlotW * 0.6, 120);
+
+  // Y-axis gridlines + tick labels
+  const yTicks = [0, maxBill / 2, maxBill];
+  for (const tick of yTicks) {
+    const ty = padT + plotH - (tick / maxBill) * plotH;
+    if (tick > 0) {
+      svg.appendChild(
+        svgEl('line', {
+          x1: padL,
+          y1: ty,
+          x2: W - padR,
+          y2: ty,
+          stroke: 'var(--border)',
+          'stroke-width': 1,
+          'stroke-dasharray': '2 4',
+          opacity: 0.6,
+        })
+      );
+    }
+    const label = svgEl('text', {
+      x: padL - 6,
+      y: ty + 3,
+      'text-anchor': 'end',
+      'font-size': '10',
+      fill: 'var(--text-muted)',
+    });
+    label.textContent = `$${tick.toFixed(2)}`;
+    svg.appendChild(label);
+  }
+
+  // Bars
+  for (let i = 0; i < data.length; i++) {
+    const d = data[i];
+    const cx = padL + i * barSlotW + barSlotW / 2;
+    const barH = (d.billUSD / maxBill) * plotH;
+    const x = cx - barW / 2;
+    const y = padT + plotH - barH;
+
+    svg.appendChild(
+      svgEl('rect', {
+        x,
+        y,
+        width: barW,
+        height: barH,
+        fill: d.fill,
+        opacity: 0.85,
+        rx: 4,
+      })
+    );
+
+    // Bill value label above bar
+    const valueLabel = svgEl('text', {
+      x: cx,
+      y: y - 6,
+      'text-anchor': 'middle',
+      'font-size': '13',
+      'font-weight': '700',
+      fill: 'var(--text)',
+    });
+    valueLabel.textContent = formatUSD(d.billUSD);
+    svg.appendChild(valueLabel);
+
+    // Tier label below bar
+    const nameLabel = svgEl('text', {
+      x: cx,
+      y: H - padB + 18,
+      'text-anchor': 'middle',
+      'font-size': '11',
+      'font-weight': '600',
+      fill: 'var(--text-secondary)',
+    });
+    nameLabel.textContent = d.label;
+    svg.appendChild(nameLabel);
+
+    // Sublabel below name
+    const subLabel = svgEl('text', {
+      x: cx,
+      y: H - padB + 32,
+      'text-anchor': 'middle',
+      'font-size': '9',
+      fill: 'var(--text-muted)',
+    });
+    subLabel.textContent = d.sublabel;
+    svg.appendChild(subLabel);
+
+    // Carbon label inside bar (if bar is tall enough)
+    if (barH > 30) {
+      const carbonLabel = svgEl('text', {
+        x: cx,
+        y: y + barH / 2 + 4,
+        'text-anchor': 'middle',
+        'font-size': '10',
+        fill: '#ffffff',
+        'font-weight': '600',
+      });
+      carbonLabel.textContent = formatKG(d.carbonKG);
+      svg.appendChild(carbonLabel);
+    }
+  }
+
+  // Axis label
+  const axisLabel = svgEl('text', {
+    x: 14,
+    y: padT + plotH / 2,
+    'text-anchor': 'middle',
+    'font-size': '10',
+    fill: 'var(--text-muted)',
+    transform: `rotate(-90 14 ${padT + plotH / 2})`,
+  });
+  axisLabel.textContent = 'Daily Bill';
+  svg.appendChild(axisLabel);
+
+  // -------------------------------------------------------------------------
+  // Attribution cards: 3 cards separating shifting vs battery savings
+  // -------------------------------------------------------------------------
+  const cards = buildAttributionCards(result);
+
+  for (const card of cards) {
+    const isZero = Math.abs(card.billSavingsUSD) < 0.005 && Math.abs(card.carbonSavingsKG) < 0.005;
+    const valueClass = isZero ? 'attribution-saving-value neutral' : 'attribution-saving-value';
+
+    const cardEl = el('div', { className: 'attribution-card' }, [
+      el('h3', { textContent: card.title }),
+      el('p', { className: 'attribution-card-subtitle', textContent: card.subtitle }),
+      el('div', { className: 'attribution-card-savings' }, [
+        el('div', { className: 'attribution-saving-row' }, [
+          el('span', { className: 'attribution-saving-label', textContent: 'Bill savings' }),
+          el('span', { className: valueClass, textContent: `${card.billLabel}/day` }),
+        ]),
+        el('div', { className: 'attribution-saving-row' }, [
+          el('span', { className: 'attribution-saving-label', textContent: 'CO2 savings' }),
+          el('span', { className: valueClass, textContent: `${card.carbonLabel}/day` }),
+        ]),
+      ]),
+      el('p', { className: 'attribution-card-annual', textContent: `${card.annualizedBillLabel} · ${card.annualizedCarbonLabel}` }),
+      el('p', { className: 'attribution-card-detail', textContent: card.detailLabel }),
+    ]);
+    cardsContainer.appendChild(cardEl);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // ML Metrics Panel
 // ---------------------------------------------------------------------------
 function renderMLMetrics() {
@@ -1279,6 +1462,10 @@ function wireEvents() {
       state.mlModels,
       state.hash
     );
+    // Attach storage attribution breakdown (computed live by the engine).
+    if (state.attributionResult) {
+      report.storageAttribution = state.attributionResult;
+    }
     downloadFile('wattwindow_report.json', JSON.stringify(report, null, 2), 'application/json');
   });
 

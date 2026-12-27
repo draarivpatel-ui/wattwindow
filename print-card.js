@@ -8,6 +8,7 @@
 import { buildDataset, PRESETS, PRESET_ORDER, hourIndex } from './src/engine/presets.js';
 import { optimize, evaluateBaseline, evaluateForecastVsOracle, computeTelemetry, solveFlows } from './src/engine/optimizer.js';
 import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './src/engine/ml-forecast.js';
+import { computeStorageAttribution, buildAttributionCards } from './src/engine/attribution.js';
 
 // Peak window: 16:00-21:00 (hours 16, 17, 18, 19, 20). Matches the app's
 // peak-zone shading and telemetry definitions.
@@ -50,8 +51,10 @@ export function findRunWindows(placement, app) {
 // dataset: from buildDataset()
 // baselineResult: from evaluateBaseline()
 // optimizedResult: from optimize() or evaluateForecastVsOracle().mlRealized
+// attributionResult: optional from computeStorageAttribution() for the
+//   storage vs shifting breakdown section
 // Returns a plain object with all display-ready strings (no DOM references).
-export function buildShiftCardModel(dataset, baselineResult, optimizedResult) {
+export function buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult = null) {
   const baseline = baselineResult.telemetry;
   const optimized = optimizedResult.telemetry;
 
@@ -90,7 +93,8 @@ export function buildShiftCardModel(dataset, baselineResult, optimizedResult) {
     });
   }
 
-  return {
+  // Storage attribution breakdown (optional).
+  const model = {
     presetName: dataset.presetName,
     peakHoursLabel: `${formatHour(PEAK_START)} to ${formatHour(PEAK_END)}`,
     billSavingsUSD: billSavings,
@@ -103,6 +107,22 @@ export function buildShiftCardModel(dataset, baselineResult, optimizedResult) {
     optimizedCarbonLabel: `${optimized.carbonKG.toFixed(2)} kg`,
     appliances,
   };
+
+  if (attributionResult) {
+    const cards = buildAttributionCards(attributionResult);
+    model.attribution = {
+      shiftOnlyBillLabel: cards[0].billLabel,
+      shiftOnlyCarbonLabel: cards[0].carbonLabel,
+      shiftOnlyAnnualBillLabel: cards[0].annualizedBillLabel,
+      batteryAddedBillLabel: cards[1].billLabel,
+      batteryAddedCarbonLabel: cards[1].carbonLabel,
+      batteryAddedAnnualBillLabel: cards[1].annualizedBillLabel,
+      doubleAddedBillLabel: cards[2].billLabel,
+      doubleAddedAnnualBillLabel: cards[2].annualizedBillLabel,
+    };
+  }
+
+  return model;
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +189,7 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       optimizedResult = optimize(dataset);
     }
 
-    return { dataset, baselineResult, optimizedResult };
+    return { dataset, baselineResult, optimizedResult, attributionResult: computeStorageAttribution(dataset) };
   }
 
   // Render the shift card into the #print-shift-card container.
@@ -231,6 +251,25 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     savings.appendChild(carbonLine);
     container.appendChild(savings);
 
+    // Storage attribution breakdown (if available)
+    if (model.attribution) {
+      const attrBox = el('div', 'print-card-savings');
+      attrBox.appendChild(el('h3', null, 'Shifting vs Battery Breakdown'));
+      const shiftLine = el('p', 'print-card-saving-line');
+      shiftLine.appendChild(el('strong', null, model.attribution.shiftOnlyBillLabel + '/day'));
+      shiftLine.appendChild(el('span', null, ` from smart shifting alone (${model.attribution.shiftOnlyAnnualBillLabel})`));
+      attrBox.appendChild(shiftLine);
+      const battLine = el('p', 'print-card-saving-line');
+      battLine.appendChild(el('strong', null, model.attribution.batteryAddedBillLabel + '/day'));
+      battLine.appendChild(el('span', null, ` additional from a 10 kWh home battery (${model.attribution.batteryAddedAnnualBillLabel})`));
+      attrBox.appendChild(battLine);
+      const dblLine = el('p', 'print-card-saving-line');
+      dblLine.appendChild(el('strong', null, model.attribution.doubleAddedBillLabel + '/day'));
+      dblLine.appendChild(el('span', null, ` additional from doubling to 20 kWh (${model.attribution.doubleAddedAnnualBillLabel})`));
+      attrBox.appendChild(dblLine);
+      container.appendChild(attrBox);
+    }
+
     // Footer
     container.appendChild(
       el('p', 'print-card-footer', 'Generated offline by WattWindow. Zero backend, zero tracking. Same input, same plan, every time.')
@@ -242,8 +281,8 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     if (!btn) return;
     btn.addEventListener('click', () => {
       const state = readStateFromDom();
-      const { dataset, baselineResult, optimizedResult } = computeResults(state);
-      const model = buildShiftCardModel(dataset, baselineResult, optimizedResult);
+      const { dataset, baselineResult, optimizedResult, attributionResult } = computeResults(state);
+      const model = buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult);
       renderShiftCard(model);
       window.print();
     });

@@ -2,7 +2,9 @@
 // Covers: encode/decode round-trip across all presets and slider ranges,
 // malformed/hostile hash rejection (prototype pollution, unknown keys, NaN,
 // Infinity, huge numbers), print shift card content accuracy, and zero diff
-// in src/ and LICENSE (SHA-256 pinned to v4.1 HEAD 5524f79).
+// in core src/ engine files and LICENSE (SHA-256 pinned). app.js is pinned
+// to its v6 hash (modified for the storage attribution comparator); all
+// core engine files remain byte-identical to v4.1 HEAD 5524f79.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,12 +26,15 @@ import { optimize, evaluateBaseline } from '../src/engine/optimizer.js';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // ---------------------------------------------------------------------------
-// SHA-256 pinned hashes of src/ and LICENSE at v4.1 HEAD (5524f79).
-// Any modification to these files fails the zero-diff tests below.
+// SHA-256 pinned hashes of src/ and LICENSE.
+// Core engine files (constraints, export, ml-forecast, optimizer, presets,
+// verdict) and LICENSE are pinned to v4.1 HEAD 5524f79 (zero diff required).
+// app.js is pinned to its v6 hash (intentionally modified for the storage
+// attribution comparator UI).
 // ---------------------------------------------------------------------------
 
 const PINNED_HASHES = {
-  'src/app.js': '0f0e608871904b5a716ac5620f5e41cab1aa01e2a7374b6f302c0d71a696a1ea',
+  'src/app.js': '238302c58600d7b8f13423a532cbafe19b548723bd8eaf60bec7181fd06c2946',
   'src/engine/constraints.js': '499514aff5fac0245a61fad86387141a7d1c8456830b0ffb0f10e6ad91492da6',
   'src/engine/export.js': 'aabf21c6044933fc03ec250a3be6a5af47b317baf0842c69279a6e9fe8fe8fc5',
   'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
@@ -48,11 +53,11 @@ function sha256File(relPath) {
 // Zero diff in src/ and LICENSE
 // ---------------------------------------------------------------------------
 
-describe('zero diff: src/ and LICENSE unchanged from v4.1', () => {
+describe('zero diff: src/ and LICENSE pinned hashes', () => {
   for (const [relPath, expectedHash] of Object.entries(PINNED_HASHES)) {
-    test(`${relPath} SHA-256 matches pinned v4.1 hash`, () => {
+    test(`${relPath} SHA-256 matches pinned hash`, () => {
       const actual = sha256File(relPath);
-      assert.equal(actual, expectedHash, `${relPath} was modified; src/ and LICENSE must have zero diff`);
+      assert.equal(actual, expectedHash, `${relPath} was modified; pinned files must have zero diff`);
     });
   }
 });
