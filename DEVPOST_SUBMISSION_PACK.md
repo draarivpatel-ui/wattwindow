@@ -75,7 +75,7 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 ## Technical highlights
 
 - **Zero runtime dependencies**: plain HTML, CSS, and ES modules. No Vite, no React, no npm packages, no CDN fonts, no external URLs.
-- **775 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy, zero src/ diff verification, 3-tier storage attribution monotonicity and exact breakdown, 5-weight Pareto frontier optimizer parity and marginal abatement cost math, and more. **775 tests total** as of v7.
+- **777 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy and native beforeprint support, zero src/ diff verification, 3-tier storage attribution monotonicity and exact breakdown, 5-weight Pareto frontier optimizer parity and marginal abatement cost math, and more. **777 tests total** as of v7.
 - **Static check script** (42 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
 - **Performance**: optimizer runs in under 50 ms for the full 24-hour horizon.
 - **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels, keyboard-operable schedule grid with live screen-reader announcements.
@@ -106,7 +106,7 @@ src/
     verdict.js          Pure live-verdict formatter
     attribution.js      3-tier storage attribution comparator
     pareto.js           5-weight Bill vs Carbon Pareto frontier with marginal abatement cost
-tests/                  775 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print, attribution, pareto)
+tests/                  777 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print, attribution, pareto)
 scripts/check.mjs       Static analysis checks
 ```
 

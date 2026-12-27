@@ -264,7 +264,7 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     savings.appendChild(el('h3', null, 'You Save Tonight'));
     const billLine = el('p', 'print-card-saving-line');
     billLine.appendChild(el('strong', null, model.billSavingsLabel));
-    billLine.appendChild(el('span', null, ` off your electric bill ($${model.optimizedBillLabel} vs $${model.baselineBillLabel} naive evening)`));
+    billLine.appendChild(el('span', null, ` off your electric bill (${model.optimizedBillLabel} vs ${model.baselineBillLabel} naive evening)`));
     savings.appendChild(billLine);
     const carbonLine = el('p', 'print-card-saving-line');
     carbonLine.appendChild(el('strong', null, model.carbonSavingsLabel + ' CO2'));
@@ -324,14 +324,19 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     );
   }
 
+  function populateShiftCard() {
+    const state = readStateFromDom();
+    const { dataset, baselineResult, optimizedResult, attributionResult, paretoResult } = computeResults(state);
+    const model = buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult, paretoResult);
+    renderShiftCard(model);
+  }
+
   function wirePrintButton() {
+    window.addEventListener('beforeprint', populateShiftCard);
     const btn = document.getElementById('print-shift-card-btn');
     if (!btn) return;
     btn.addEventListener('click', () => {
-      const state = readStateFromDom();
-      const { dataset, baselineResult, optimizedResult, attributionResult, paretoResult } = computeResults(state);
-      const model = buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult, paretoResult);
-      renderShiftCard(model);
+      populateShiftCard();
       window.print();
     });
   }

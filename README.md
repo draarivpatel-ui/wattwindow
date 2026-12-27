@@ -258,7 +258,7 @@ The explorer renders a pure-DOM SVG scatter/curve chart (zero `innerHTML`, pure 
 ## Development
 
 ```
-npm test        # run 775 deterministic tests (node --test, zero dependencies)
+npm test        # run 777 deterministic tests (node --test, zero dependencies)
 npm run check   # 42 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 

@@ -440,3 +440,16 @@ describe('findRunWindows', () => {
     assert.equal(runs[0].label, '22:00 to 00:00');
   });
 });
+
+describe('print-card native Cmd+P and formatting hygiene', () => {
+  const src = readFileSync(join(ROOT, 'print-card.js'), 'utf8');
+
+  test('wires beforeprint listener so native Cmd+P populates shift card', () => {
+    assert.match(src, /window\.addEventListener\(\s*['"]beforeprint['"]\s*,\s*populateShiftCard\s*\)/);
+  });
+
+  test('does not double-prefix dollar signs on bill labels', () => {
+    assert.ok(!src.includes('$${model.optimizedBillLabel}'), 'no double $ prefix on optimizedBillLabel');
+    assert.ok(!src.includes('$${model.baselineBillLabel}'), 'no double $ prefix on baselineBillLabel');
+  });
+});
