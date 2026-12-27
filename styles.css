@@ -1050,6 +1050,10 @@ body {
    Hide everything except #print-shift-card. Black on white, no backgrounds,
    no shadows. High contrast for crisp printing.
    --------------------------------------------------------------------------- */
+@page {
+  margin: 0.35in;
+}
+
 @media print {
   /* Hide all body children except the print card */
   body > *:not(.print-shift-card) {
@@ -1062,65 +1066,64 @@ body {
     width: 100%;
     max-width: 720px;
     margin: 0 auto;
-    padding: 24px;
+    padding: 8px 12px;
     background: #ffffff;
     color: #000000;
     font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-    font-size: 14px;
-    line-height: 1.5;
+    font-size: 11px;
+    line-height: 1.3;
   }
 
   .print-card-title {
-    font-size: 24px;
+    font-size: 18px;
     font-weight: 800;
     color: #000000;
-    margin: 0 0 4px 0;
-    padding: 0;
-    border-bottom: 3px solid #000000;
-    padding-bottom: 8px;
+    margin: 0 0 2px 0;
+    padding: 0 0 4px 0;
+    border-bottom: 2px solid #000000;
   }
 
   .print-card-subtitle {
-    font-size: 16px;
+    font-size: 12px;
     font-weight: 600;
     color: #000000;
-    margin: 8px 0 16px 0;
+    margin: 4px 0 8px 0;
   }
 
   .print-card-peak {
-    border: 2px solid #000000;
-    border-radius: 4px;
-    padding: 12px 16px;
-    margin: 0 0 20px 0;
-    font-size: 14px;
+    border: 1.5px solid #000000;
+    border-radius: 3px;
+    padding: 6px 10px;
+    margin: 0 0 8px 0;
+    font-size: 11px;
     color: #000000;
     background: #ffffff;
   }
 
   .print-card-peak strong {
-    display: block;
-    font-size: 16px;
-    margin-bottom: 4px;
+    display: inline;
+    font-size: 12px;
+    margin-right: 4px;
   }
 
   .print-card-table {
     width: 100%;
     border-collapse: collapse;
-    margin: 0 0 20px 0;
-    font-size: 14px;
+    margin: 0 0 8px 0;
+    font-size: 11px;
   }
 
   .print-card-table th {
     text-align: left;
-    padding: 8px 12px;
-    border-bottom: 2px solid #000000;
+    padding: 3px 8px;
+    border-bottom: 1.5px solid #000000;
     font-weight: 700;
     color: #000000;
     background: #ffffff;
   }
 
   .print-card-table td {
-    padding: 8px 12px;
+    padding: 3px 8px;
     border-bottom: 1px solid #000000;
     color: #000000;
     background: #ffffff;
@@ -1132,39 +1135,50 @@ body {
   }
 
   .print-card-savings {
-    border: 2px solid #000000;
-    border-radius: 4px;
-    padding: 16px;
-    margin: 0 0 20px 0;
+    border: 1.5px solid #000000;
+    border-radius: 3px;
+    padding: 7px 10px;
+    margin: 0 0 8px 0;
     background: #ffffff;
+    break-inside: avoid;
   }
 
   .print-card-savings h3 {
-    font-size: 18px;
+    font-size: 12px;
     font-weight: 800;
     color: #000000;
-    margin: 0 0 12px 0;
+    margin: 0 0 4px 0;
     padding: 0;
   }
 
+  .print-card-savings .print-card-table {
+    margin: 0;
+    font-size: 10px;
+  }
+
+  .print-card-savings .print-card-table th,
+  .print-card-savings .print-card-table td {
+    padding: 2px 6px;
+  }
+
   .print-card-saving-line {
-    font-size: 15px;
+    font-size: 11px;
     color: #000000;
-    margin: 6px 0;
+    margin: 2px 0;
     padding: 0;
   }
 
   .print-card-saving-line strong {
-    font-size: 18px;
+    font-size: 12px;
     font-weight: 800;
   }
 
   .print-card-footer {
-    font-size: 11px;
+    font-size: 9.5px;
     color: #000000;
     text-align: center;
-    margin: 16px 0 0 0;
-    padding: 12px 0 0 0;
+    margin: 6px 0 0 0;
+    padding: 6px 0 0 0;
     border-top: 1px solid #000000;
   }
 }
