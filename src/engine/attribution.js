@@ -7,12 +7,13 @@
 // Pure functions: no DOM, no state, no randomness. Same input -> same output.
 // Zero fabricated numbers: every value is computed by the engine.
 //
-// Monotonicity guarantee: each tier reports the best achievable bill and
-// carbon across all tiers with capacity <= its own. This is physically
-// honest (a 20 kWh battery can always be operated as a 10 kWh one by
-// limiting charge and discharge to the smaller envelope) and ensures
-// 20 kWh <= 10 kWh <= 0 kWh <= baseline by construction, even though the
-// greedy optimizer can land on a worse local optimum with more capacity.
+// Bill-ordered envelope: each tier reports the lowest daily bill found across
+// all tiers with capacity <= its own, carrying that envelope tier's coupled
+// carbon, peak, and solar metrics. This guarantees non-increasing daily bill
+// across storage tiers (20 kWh <= 10 kWh <= 0 kWh), because a larger battery
+// can always be operated within a smaller capacity envelope. Raw single-tier
+// greedy outputs stay preserved on rawBillUSD, rawCarbonKG, and
+// bestSourceTierId for full transparency.
 
 import { optimize, evaluateBaseline } from './optimizer.js';
 
