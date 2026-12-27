@@ -341,21 +341,64 @@ function formatHour(h) {
   return String(((h % 24) + 24) % 24).padStart(2, '0') + ':00';
 }
 
+// Format a delta value for display. Delta convention: positive means the
+// strategy is BETTER than baseline (reduction), negative means WORSE (increase).
+// Display: reduction shown as -X.XX, increase as +X.XX, zero as 0.00.
+// Currency: -$X.XX / +$X.XX / $0.00. Never --X or $-X.
+function formatDelta(value, unit, opts = {}) {
+  const { currency = false } = opts;
+  const abs = Math.abs(value);
+  const suffix = unit ? ' ' + unit : '';
+  if (abs < 0.005) {
+    return currency ? '$0.00' : '0.00' + suffix;
+  }
+  const formatted = abs.toFixed(2);
+  if (currency) {
+    return value > 0 ? '-$' + formatted : '+$' + formatted;
+  }
+  return value > 0 ? '-' + formatted + suffix : '+' + formatted + suffix;
+}
+
+// Return the CSS class for a delta cell based on its sign.
+// Positive delta (reduction vs baseline) = good, negative (increase) = warn.
+function deltaClassFor(value) {
+  if (value > 0.005) return 'resilience-delta-good';
+  if (value < -0.005) return 'resilience-delta-warn';
+  return 'resilience-delta-neutral';
+}
+
 // Build a compact 1-line resilience summary for the print shift card.
 // Returns a single display-ready string, or null if the result is missing.
+// Negative deltas (strategy worse than baseline) read honestly as "adds".
 export function buildResiliencePrintLine(comparison) {
   if (!comparison) return null;
   const s = comparison.scenario;
   const d = comparison.deltas.reserveVsBaseline;
+
+  function phrase(value, unit, goodVerb, badVerb, opts = {}) {
+    const { currency = false } = opts;
+    const abs = Math.abs(value);
+    if (abs < 0.005) return 'no ' + (unit || 'cost') + ' change';
+    const formatted = currency
+      ? '$' + abs.toFixed(2)
+      : abs.toFixed(2) + (unit ? ' ' + unit : '');
+    return (value > 0 ? goodVerb : badVerb) + ' ' + formatted;
+  }
+
+  const peakPhrase = phrase(d.peakKWClip, 'kW', 'clips peak', 'adds peak');
+  const kWhPhrase = phrase(d.kWhShed, 'kWh', 'sheds', 'adds');
+  const costPhrase = phrase(d.billSurgeAvoidedUSD, '', 'avoids', 'adds', { currency: true });
+  const carbonPhrase = phrase(d.co2AvoidedKG, 'kg CO2', 'avoids', 'adds');
+
   return (
-    'Grid event ' + s.name + ' (' + s.windowLabel + '): battery reserve clips peak ' +
-    d.peakKWClip.toFixed(2) + ' kW, sheds ' + d.kWhShed.toFixed(2) +
-    ' kWh, avoids $' + d.billSurgeAvoidedUSD.toFixed(2) + ' and ' +
-    d.co2AvoidedKG.toFixed(2) + ' kg CO2 vs baseline.'
+    'Grid event ' + s.name + ' (' + s.windowLabel + '): battery reserve ' +
+    peakPhrase + ', ' + kWhPhrase + ', ' + costPhrase + ' and ' +
+    carbonPhrase + ' vs baseline.'
   );
 }
 
 // Build display-ready summary rows for the comparison table.
+// Each delta cell carries its own CSS class reflecting its sign direction.
 export function buildResilienceSummaryRows(comparison) {
   const { strategies, deltas } = comparison;
   function rowFor(strategy, delta) {
@@ -371,10 +414,16 @@ export function buildResilienceSummaryRows(comparison) {
         : 'none',
     };
     if (delta) {
-      row.deltaPeakLabel = '-' + delta.peakKWClip.toFixed(2) + ' kW';
-      row.deltaKWhLabel = '-' + delta.kWhShed.toFixed(2) + ' kWh';
-      row.deltaCostLabel = '-$' + delta.billSurgeAvoidedUSD.toFixed(2);
-      row.deltaCarbonLabel = '-' + delta.co2AvoidedKG.toFixed(2) + ' kg';
+      row.deltaPeakLabel = formatDelta(delta.peakKWClip, 'kW');
+      row.deltaKWhLabel = formatDelta(delta.kWhShed, 'kWh');
+      row.deltaCostLabel = formatDelta(delta.billSurgeAvoidedUSD, '', { currency: true });
+      row.deltaCarbonLabel = formatDelta(delta.co2AvoidedKG, 'kg');
+      row.deltaClasses = {
+        peak: deltaClassFor(delta.peakKWClip),
+        kWh: deltaClassFor(delta.kWhShed),
+        cost: deltaClassFor(delta.billSurgeAvoidedUSD),
+        carbon: deltaClassFor(delta.co2AvoidedKG),
+      };
     }
     return row;
   }

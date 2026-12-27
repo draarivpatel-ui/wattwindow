@@ -529,6 +529,185 @@ describe('buildResilienceSummaryRows', () => {
 });
 
 // ---------------------------------------------------------------------------
+// R2 regression: negative delta formatting (ev_road_trip + extreme_cold_snap)
+// ---------------------------------------------------------------------------
+describe('R2 regression: negative delta display formatting', () => {
+  // ev_road_trip + extreme_cold_snap produces negative deltas (strategy worse
+  // than baseline) because the optimizer schedules EV charging at hour 6,
+  // inside the 06:00-10:00 cold snap window, not knowing the event is coming.
+
+  function getNegativeDeltaResult() {
+    const ds = buildDataset('ev_road_trip', { lambda: 0 });
+    const result = computeResilienceComparison(ds, 'extreme_cold_snap');
+    // Sanity: confirm this scenario actually produces negative deltas.
+    assert.ok(
+      result.deltas.reserveVsBaseline.peakKWClip < -0.005,
+      'reserveVsBaseline.peakKWClip is negative (strategy worse than baseline)'
+    );
+    return result;
+  }
+
+  test('summary rows: no double-minus (--) in any delta label', () => {
+    const result = getNegativeDeltaResult();
+    const rows = buildResilienceSummaryRows(result);
+    for (const row of rows) {
+      for (const key of ['deltaPeakLabel', 'deltaKWhLabel', 'deltaCostLabel', 'deltaCarbonLabel']) {
+        const label = row[key];
+        if (label === undefined) continue;
+        assert.ok(!label.includes('--'), `${row.id}.${key} "${label}" has no double-minus`);
+      }
+    }
+  });
+
+  test('summary rows: no $- prefix (dollar before minus) in cost labels', () => {
+    const result = getNegativeDeltaResult();
+    const rows = buildResilienceSummaryRows(result);
+    for (const row of rows) {
+      const label = row.deltaCostLabel;
+      if (label === undefined) continue;
+      assert.ok(!label.includes('$-'), `${row.id}.deltaCostLabel "${label}" has no $-`);
+      assert.ok(!label.includes('-$-'), `${row.id}.deltaCostLabel "${label}" has no -$-`);
+    }
+  });
+
+  test('summary rows: negative deltas display with + prefix (increase vs baseline)', () => {
+    const result = getNegativeDeltaResult();
+    const rows = buildResilienceSummaryRows(result);
+    // shifted and reserve both have negative deltas in this scenario
+    for (const row of rows) {
+      if (row.id === 'baseline') continue;
+      assert.ok(row.deltaPeakLabel.startsWith('+'), `${row.id}.deltaPeakLabel "${row.deltaPeakLabel}" starts with +`);
+      assert.ok(row.deltaKWhLabel.startsWith('+'), `${row.id}.deltaKWhLabel "${row.deltaKWhLabel}" starts with +`);
+      assert.ok(row.deltaCostLabel.startsWith('+$'), `${row.id}.deltaCostLabel "${row.deltaCostLabel}" starts with +$`);
+      assert.ok(row.deltaCarbonLabel.startsWith('+'), `${row.id}.deltaCarbonLabel "${row.deltaCarbonLabel}" starts with +`);
+    }
+  });
+
+  test('summary rows: positive deltas display with - prefix (reduction vs baseline)', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const result = computeResilienceComparison(ds, 'transformer_brownout');
+    // Brownout: shifting eliminates unserved load, so deltas are positive (reduction).
+    assert.ok(result.deltas.reserveVsBaseline.peakKWClip > 0.005, 'reserve clips peak (positive delta)');
+    const rows = buildResilienceSummaryRows(result);
+    for (const row of rows) {
+      if (row.id === 'baseline') continue;
+      assert.ok(row.deltaPeakLabel.startsWith('-'), `${row.id}.deltaPeakLabel "${row.deltaPeakLabel}" starts with -`);
+      assert.ok(row.deltaCostLabel.startsWith('-$'), `${row.id}.deltaCostLabel "${row.deltaCostLabel}" starts with -$`);
+      assert.ok(!row.deltaPeakLabel.startsWith('--'), `${row.id} no double-minus`);
+      assert.ok(!row.deltaCostLabel.startsWith('-$-'), `${row.id} no -$-`);
+    }
+  });
+
+  test('summary rows: near-zero deltas display as 0.00 (neutral)', () => {
+    // Build a synthetic comparison with zero deltas to test the threshold.
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const result = computeResilienceComparison(ds, 'peak_demand_alert');
+    // Manually zero out the deltas to test formatting threshold.
+    const zeroed = JSON.parse(JSON.stringify(result));
+    zeroed.deltas.shiftedVsBaseline = { peakKWClip: 0, kWhShed: 0, billSurgeAvoidedUSD: 0, co2AvoidedKG: 0 };
+    zeroed.deltas.reserveVsBaseline = { peakKWClip: 0.001, kWhShed: -0.001, billSurgeAvoidedUSD: 0.004, co2AvoidedKG: -0.004 };
+    const rows = buildResilienceSummaryRows(zeroed);
+    const shifted = rows.find((r) => r.id === 'shifted');
+    const reserve = rows.find((r) => r.id === 'reserve');
+    assert.equal(shifted.deltaPeakLabel, '0.00 kW');
+    assert.equal(shifted.deltaCostLabel, '$0.00');
+    assert.equal(reserve.deltaPeakLabel, '0.00 kW', 'abs < 0.005 rounds to 0.00');
+    assert.equal(reserve.deltaCostLabel, '$0.00', 'abs < 0.005 rounds to $0.00');
+  });
+
+  test('summary rows: deltaClasses reflect sign direction (good/warn/neutral)', () => {
+    const result = getNegativeDeltaResult();
+    const rows = buildResilienceSummaryRows(result);
+    for (const row of rows) {
+      if (row.id === 'baseline') {
+        assert.equal(row.deltaClasses, undefined, 'baseline has no deltaClasses');
+        continue;
+      }
+      assert.ok(row.deltaClasses, `${row.id} has deltaClasses`);
+      // All deltas are negative in this scenario, so all should be warn.
+      assert.equal(row.deltaClasses.peak, 'resilience-delta-warn', `${row.id}.peak is warn`);
+      assert.equal(row.deltaClasses.kWh, 'resilience-delta-warn', `${row.id}.kWh is warn`);
+      assert.equal(row.deltaClasses.cost, 'resilience-delta-warn', `${row.id}.cost is warn`);
+      assert.equal(row.deltaClasses.carbon, 'resilience-delta-warn', `${row.id}.carbon is warn`);
+    }
+  });
+
+  test('summary rows: positive deltas get resilience-delta-good class', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const result = computeResilienceComparison(ds, 'transformer_brownout');
+    const rows = buildResilienceSummaryRows(result);
+    for (const row of rows) {
+      if (row.id === 'baseline') continue;
+      assert.equal(row.deltaClasses.peak, 'resilience-delta-good', `${row.id}.peak is good`);
+      assert.equal(row.deltaClasses.cost, 'resilience-delta-good', `${row.id}.cost is good`);
+    }
+  });
+
+  test('print line: negative deltas read honestly with "adds" phrasing', () => {
+    const result = getNegativeDeltaResult();
+    const line = buildResiliencePrintLine(result);
+    assert.ok(line.includes('adds'), `print line uses "adds" for negative deltas: "${line}"`);
+    assert.ok(!line.includes('clips peak -'), 'no "clips peak -" double-negative');
+    assert.ok(!line.includes('sheds -'), 'no "sheds -" double-negative');
+    assert.ok(!line.includes('avoids $-'), 'no "avoids $-"');
+    assert.ok(!line.includes('--'), 'no double-minus anywhere');
+    assert.ok(!line.includes('$-'), 'no $- anywhere');
+  });
+
+  test('print line: positive deltas read with "clips"/"sheds"/"avoids" phrasing', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const result = computeResilienceComparison(ds, 'transformer_brownout');
+    const line = buildResiliencePrintLine(result);
+    assert.ok(line.includes('clips peak'), `print line uses "clips peak": "${line}"`);
+    assert.ok(line.includes('sheds'), `print line uses "sheds": "${line}"`);
+    assert.ok(line.includes('avoids $'), `print line uses "avoids $": "${line}"`);
+    assert.ok(!line.includes('adds'), 'no "adds" for positive deltas');
+    assert.ok(!line.includes('--'), 'no double-minus');
+    assert.ok(!line.includes('$-'), 'no $-');
+  });
+
+  test('print line: no -- or $- across ALL presets and scenarios', () => {
+    for (const presetId of PRESET_ORDER) {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      for (const scenarioId of RESILIENCE_SCENARIO_ORDER) {
+        const result = computeResilienceComparison(ds, scenarioId);
+        const line = buildResiliencePrintLine(result);
+        assert.ok(!line.includes('--'), `${presetId}/${scenarioId} print line no --: "${line}"`);
+        assert.ok(!line.includes('$-'), `${presetId}/${scenarioId} print line no $-: "${line}"`);
+        const rows = buildResilienceSummaryRows(result);
+        for (const row of rows) {
+          for (const key of ['deltaPeakLabel', 'deltaKWhLabel', 'deltaCostLabel', 'deltaCarbonLabel']) {
+            const label = row[key];
+            if (label === undefined) continue;
+            assert.ok(!label.includes('--'), `${presetId}/${scenarioId}/${row.id}.${key} no --: "${label}"`);
+            assert.ok(!label.includes('$-'), `${presetId}/${scenarioId}/${row.id}.${key} no $-: "${label}"`);
+          }
+        }
+      }
+    }
+  });
+
+  test('app.js renderResilienceSimulator uses per-cell delta classes from row.deltaClasses', () => {
+    const start = APP_SRC.indexOf('function renderResilienceSimulator');
+    assert.ok(start >= 0, 'renderResilienceSimulator exists');
+    const end = APP_SRC.indexOf('// ML Metrics Panel', start);
+    const block = APP_SRC.slice(start, end);
+    assert.ok(block.includes('deltaClasses'), 'uses row.deltaClasses for CSS classes');
+    assert.ok(!block.includes("className: 'resilience-delta-good'"), 'no hardcoded resilience-delta-good');
+  });
+
+  test('styles.css defines .resilience-delta-warn and .resilience-delta-neutral', () => {
+    assert.ok(/\.resilience-delta-warn\s*\{/.test(CSS), '.resilience-delta-warn rule exists');
+    assert.ok(/\.resilience-delta-neutral\s*\{/.test(CSS), '.resilience-delta-neutral rule exists');
+    // Warn uses --warning token (WCAG AA in both themes), neutral uses --text-muted.
+    const warnMatch = CSS.match(/\.resilience-delta-warn\s*\{([^}]*)\}/);
+    assert.ok(warnMatch[1].includes('var(--warning)'), 'warn uses --warning token');
+    const neutralMatch = CSS.match(/\.resilience-delta-neutral\s*\{([^}]*)\}/);
+    assert.ok(neutralMatch[1].includes('var(--text-muted)'), 'neutral uses --text-muted token');
+  });
+});
+
+// ---------------------------------------------------------------------------
 // SW v10 contract: resilience.js precached
 // ---------------------------------------------------------------------------
 describe('sw.js v10 resilience contract', () => {

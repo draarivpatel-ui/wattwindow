@@ -961,6 +961,14 @@ body {
   color: var(--success);
   font-weight: 700;
 }
+.resilience-delta-warn {
+  color: var(--warning);
+  font-weight: 700;
+}
+.resilience-delta-neutral {
+  color: var(--text-muted);
+  font-weight: 400;
+}
 .resilience-unserved {
   color: var(--danger);
   font-weight: 700;

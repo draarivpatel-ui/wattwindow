@@ -75,7 +75,7 @@ tests/
   share-print.test.mjs  Plan hash round-trip, hostile hash rejection, print card accuracy, zero src/ diff
   attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v10 contract, core engine zero-diff
   pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v10 contract, core engine zero-diff
-  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, SW v10 contract, UI hygiene, core engine zero-diff
+  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), SW v10 contract, UI hygiene, core engine zero-diff
 scripts/
   check.mjs             Static checks: syntax, URLs, Math.random, dashes, paths
 ```
@@ -277,7 +277,7 @@ The resilience simulator answers the grid-stress question: "What happens to my h
 
 All three strategies plan on the **base dataset** (normal time-of-use tariff). The grid event is a surprise during evaluation: surge pricing, surge carbon intensity, and (for the brownout scenario) a hard import cap are applied to the event-window hours when computing metrics. Only the reserve strategy's battery knows the event window in advance; it holds capacity during non-event hours and discharges at maximum rate during the event.
 
-Each strategy reports exact **peak import kW**, **event import kWh**, **event cost at surge prices ($)**, **event carbon at surge intensity (kg CO2)**, and **unserved load kWh** (for capped scenarios). Deltas vs baseline show peak kW clipped, grid-stress kWh shed, bill surge avoided, and CO2 avoided.
+Each strategy reports exact **peak import kW**, **event import kWh**, **event cost at surge prices ($)**, **event carbon at surge intensity (kg CO2)**, and **unserved load kWh** (for capped scenarios). Deltas vs baseline show peak kW clipped, grid-stress kWh shed, bill surge avoided, and CO2 avoided. Delta cells use sign-aware formatting (R2): reductions display as `-X.XX` with a green `.resilience-delta-good` class, increases as `+X.XX` with an amber `.resilience-delta-warn` class, and near-zero as `0.00` with a neutral `.resilience-delta-neutral` class, all at WCAG AA contrast in both themes.
 
 The simulator renders a pure-DOM SVG line chart (zero `innerHTML`, pure `createElementNS`/`textContent`) plotting grid import kW across 24 hours for all three strategies, with the event window shaded and the grid cap (when set) shown as a dashed red line. Four clickable >=44x44px scenario buttons switch between events instantly. All SVG labels use theme-safe CSS custom properties verified at WCAG AA contrast in both light and dark themes.
 
@@ -286,7 +286,7 @@ The simulator renders a pure-DOM SVG line chart (zero `innerHTML`, pure `createE
 ## Development
 
 ```
-npm test        # run 975 deterministic tests (node --test, zero dependencies)
+npm test        # run 987 deterministic tests (node --test, zero dependencies)
 npm run check   # 45 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 

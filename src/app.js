@@ -1786,10 +1786,11 @@ function renderResilienceSimulator() {
     if (row.unservedLabel !== 'none') unservedTd.className = 'resilience-unserved';
     tr.appendChild(unservedTd);
     if (row.deltaPeakLabel) {
-      tr.appendChild(el('td', { className: 'resilience-delta-good', textContent: row.deltaPeakLabel }));
-      tr.appendChild(el('td', { className: 'resilience-delta-good', textContent: row.deltaKWhLabel }));
-      tr.appendChild(el('td', { className: 'resilience-delta-good', textContent: row.deltaCostLabel }));
-      tr.appendChild(el('td', { className: 'resilience-delta-good', textContent: row.deltaCarbonLabel }));
+      const dc = row.deltaClasses;
+      tr.appendChild(el('td', { className: dc.peak, textContent: row.deltaPeakLabel }));
+      tr.appendChild(el('td', { className: dc.kWh, textContent: row.deltaKWhLabel }));
+      tr.appendChild(el('td', { className: dc.cost, textContent: row.deltaCostLabel }));
+      tr.appendChild(el('td', { className: dc.carbon, textContent: row.deltaCarbonLabel }));
     } else {
       for (let i = 0; i < 4; i++) tr.appendChild(el('td', { textContent: '...' }));
     }
