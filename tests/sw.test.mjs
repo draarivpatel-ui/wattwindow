@@ -1,5 +1,5 @@
-// WattWindow test suite: service worker contract and skip-link touch target.
-// Static checks assert the sw.js source contract (v5 cache name, zero
+// WattWindow test suite: service worker contract and touch-target hygiene.
+// Static checks assert the sw.js source contract (v6 cache name, zero
 // origin-wide caches.match, ignoreSearch on every match, waitUntil in all
 // three handlers). Behavioral checks run sw.js inside a node:vm sandbox
 // against a mock ServiceWorker environment that enforces synchronous
@@ -42,9 +42,10 @@ function deferred() {
 // ---------------------------------------------------------------------------
 
 describe('sw.js static contract', () => {
-  test('cache name is wattwindow-v5-static', () => {
+  test('cache name is wattwindow-v6-static', () => {
     assert.ok(SW_CODE.includes("const CACHE_PREFIX = 'wattwindow-'"), 'scoped wattwindow- prefix kept');
-    assert.ok(SW_CODE.includes("'v5-static'"), 'cache suffix bumped to v5-static');
+    assert.ok(SW_CODE.includes("'v6-static'"), 'cache suffix bumped to v6-static');
+    assert.ok(!SW_CODE.includes('v5-static'), 'old v5 cache name fully removed');
     assert.ok(!SW_CODE.includes('v4-static'), 'old v4 cache name fully removed');
   });
 
@@ -202,7 +203,7 @@ describe('sw.js behavioral contract (mock SW environment)', () => {
 
     assert.equal(h.calls.waitUntil.length, 1, 'waitUntil registered synchronously during install dispatch');
     assert.equal(h.calls.waitUntilLate, 0, 'no late waitUntil registration');
-    assert.deepEqual(h.calls.open, ['wattwindow-v5-static']);
+    assert.deepEqual(h.calls.open, ['wattwindow-v6-static']);
 
     await tick();
     assert.equal(h.calls.addAll.length, 1, 'static assets pre-cached on install');
@@ -218,7 +219,7 @@ describe('sw.js behavioral contract (mock SW environment)', () => {
   test('activate deletes only stale wattwindow- caches with clients.claim inside waitUntil', async () => {
     const deleteDeferred = deferred();
     const h = createHarness({
-      cacheNames: ['wattwindow-v4-static', 'wattwindow-v5-static', 'other-app-v1'],
+      cacheNames: ['wattwindow-v4-static', 'wattwindow-v5-static', 'wattwindow-v6-static', 'other-app-v1'],
       deleteImpl: () => deleteDeferred.promise,
     });
     const event = h.makeEvent({});
@@ -230,8 +231,8 @@ describe('sw.js behavioral contract (mock SW environment)', () => {
     await tick();
     assert.deepEqual(
       h.calls.delete,
-      ['wattwindow-v4-static'],
-      'only the stale wattwindow- cache is deleted; unrelated caches untouched'
+      ['wattwindow-v4-static', 'wattwindow-v5-static'],
+      'only stale wattwindow- caches are deleted; unrelated caches untouched'
     );
     assert.equal(h.calls.claim, 0, 'clients.claim must not fire before cleanup completes');
 
@@ -256,7 +257,7 @@ describe('sw.js behavioral contract (mock SW environment)', () => {
     assert.deepEqual(response, { body: 'cached-css' });
     assert.equal(h.calls.fetch.length, 0, 'no network fetch for cached assets');
     assert.equal(h.calls.put.length, 0, 'no cache write on a cache hit');
-    assert.deepEqual(h.calls.open, ['wattwindow-v5-static'], 'reads scoped to the v5 cache');
+    assert.deepEqual(h.calls.open, ['wattwindow-v6-static'], 'reads scoped to the v6 cache');
     assert.equal(h.calls.match.length, 1);
     assert.equal(h.calls.match[0].options.ignoreSearch, true, 'cache.match uses ignoreSearch: true');
     await Promise.all(h.calls.waitUntil);
@@ -370,6 +371,67 @@ describe('skip-link touch target', () => {
     assert.ok(
       parseFloat(minHeight[1]) >= 44,
       `skip-link min-height ${minHeight[1]}px must be >= 44px (was 42px on mobile)`
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Radio input touch target regression (WCAG 2.5.5: at least 44x44px on the
+// input element itself, not just its wrapping label)
+// ---------------------------------------------------------------------------
+
+describe('radio input touch target', () => {
+  const RADIO_RULE = /\.radio-label\s+input\[type='radio'\]\s*\{([^}]*)\}/;
+
+  test('base .radio-label input[type=radio] rule exists in styles.css', () => {
+    const m = CSS.match(RADIO_RULE);
+    assert.ok(m, '.radio-label input[type=radio] base rule exists in styles.css');
+  });
+
+  test('radio input declares min-width of at least 44px', () => {
+    const m = CSS.match(RADIO_RULE);
+    assert.ok(m, 'radio rule found');
+    const minWidth = m[1].match(/min-width:\s*(\d+(?:\.\d+)?)px/);
+    assert.ok(minWidth, 'radio input declares a px min-width');
+    assert.ok(
+      parseFloat(minWidth[1]) >= 44,
+      `radio min-width ${minWidth[1]}px must be >= 44px (was 24px in isolation)`
+    );
+  });
+
+  test('radio input declares min-height of at least 44px', () => {
+    const m = CSS.match(RADIO_RULE);
+    assert.ok(m, 'radio rule found');
+    const minHeight = m[1].match(/min-height:\s*(\d+(?:\.\d+)?)px/);
+    assert.ok(minHeight, 'radio input declares a px min-height');
+    assert.ok(
+      parseFloat(minHeight[1]) >= 44,
+      `radio min-height ${minHeight[1]}px must be >= 44px (was 24px in isolation)`
+    );
+  });
+
+  test('radio input uses appearance: none for custom ring/dot rendering', () => {
+    const m = CSS.match(RADIO_RULE);
+    assert.ok(m, 'radio rule found');
+    assert.ok(
+      m[1].includes('appearance: none'),
+      'radio input uses appearance: none so the 44px box renders a clean centered ring'
+    );
+  });
+
+  test('radio input preserves a :focus-visible outline', () => {
+    assert.ok(
+      /\.radio-label\s+input\[type='radio'\]:focus-visible\s*\{[^}]*outline\s*:/.test(CSS),
+      'radio input has a :focus-visible rule with an outline'
+    );
+  });
+
+  test('radio input ::before ring border uses --border-strong (>= 3.0:1 per contrast suite)', () => {
+    const m = CSS.match(/\.radio-label\s+input\[type='radio'\]::before\s*\{([^}]*)\}/);
+    assert.ok(m, 'radio ::before rule exists');
+    assert.ok(
+      m[1].includes('var(--border-strong)'),
+      'ring border uses --border-strong, verified >= 3.0:1 on --bg-elevated in both themes'
     );
   });
 });

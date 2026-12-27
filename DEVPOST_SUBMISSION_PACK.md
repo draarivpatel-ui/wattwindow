@@ -71,11 +71,11 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 ## Technical highlights
 
 - **Zero runtime dependencies**: plain HTML, CSS, and ES modules. No Vite, no React, no npm packages, no CDN fonts, no external URLs.
-- **497 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link touch target size, and more.
+- **503 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, and more.
 - **Static check script** (31 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
 - **Performance**: optimizer runs in under 50 ms for the full 24-hour horizon.
 - **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels, keyboard-operable schedule grid with live screen-reader announcements.
-- **Offline-first PWA**: scoped service worker (`wattwindow-v5` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
+- **Offline-first PWA**: scoped service worker (`wattwindow-v6` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
 
 ## Repository structure
 
@@ -96,7 +96,7 @@ src/
     ml-forecast.js      Ridge Regression forecaster + recursive eval
     export.js           CSV + JSON + FNV-1a hash
     verdict.js          Pure live-verdict formatter
-tests/                  497 deterministic tests (engine, determinism-ml, verdict, contrast, sw)
+tests/                  503 deterministic tests (engine, determinism-ml, verdict, contrast, sw)
 scripts/check.mjs       Static analysis checks
 ```
 

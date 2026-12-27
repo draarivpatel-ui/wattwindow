@@ -640,8 +640,46 @@ body {
   cursor: pointer;
   color: var(--text-secondary);
 }
-.radio-label input {
-  accent-color: var(--accent);
+/* WCAG 2.5.5 defense in depth: the radio input element itself is the
+   touch target, not just its wrapping label. The input box is 44x44px;
+   the visible ring is a 20px circle centered inside it via ::before.
+   Border uses --border-strong on --bg-elevated, verified >= 3.0:1 in
+   both themes by tests/contrast.test.mjs (WCAG 1.4.11). */
+.radio-label input[type='radio'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.radio-label input[type='radio']::before {
+  content: '';
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  background: var(--bg-elevated);
+  box-sizing: border-box;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+}
+.radio-label input[type='radio']:checked::before {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: inset 0 0 0 3px var(--bg-elevated);
+}
+.radio-label input[type='radio']:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 50%;
 }
 .forecast-value {
   margin-top: 16px;
@@ -833,11 +871,6 @@ body {
   .radio-label {
     min-height: 44px;
     padding: 8px 0;
-  }
-  .radio-label input {
-    width: 24px;
-    height: 24px;
-    flex-shrink: 0;
   }
   .grid-cell.has-block {
     min-height: 44px;
