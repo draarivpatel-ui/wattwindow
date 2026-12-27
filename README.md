@@ -50,7 +50,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 index.html              Single page, semantic HTML, zero external references
 styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts, @media print shift card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v10 cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v11 cache prefix only)
 share.js                Zero-backend shareable plan link (#home= hash encode/decode + Copy button)
 print-card.js           Printable refrigerator shift card (pure model + @media print rendering)
 .nojekyll               0-byte file for GitHub Pages ES module support
@@ -71,11 +71,11 @@ tests/
   determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
   verdict.test.mjs      Verdict formatter: all presets, slider/drag states, zero NaN/undefined
   contrast.test.mjs     WCAG contrast ratios: all text pairs >= 4.5:1, border pairs >= 3.0:1, both themes
-  sw.test.mjs           Service worker contract: scoped v10 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
+  sw.test.mjs           Service worker contract: scoped v11 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
   share-print.test.mjs  Plan hash round-trip, hostile hash rejection, print card accuracy, zero src/ diff
-  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v10 contract, core engine zero-diff
-  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v10 contract, core engine zero-diff
-  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), SW v10 contract, UI hygiene, core engine zero-diff
+  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v11 contract, core engine zero-diff
+  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v11 contract, core engine zero-diff
+  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity + WCAG AA contrast (R4 regression), SW v11 contract, UI hygiene, core engine zero-diff
 scripts/
   check.mjs             Static checks: syntax, URLs, Math.random, dashes, paths
 ```
@@ -286,7 +286,7 @@ The simulator renders a pure-DOM SVG line chart (zero `innerHTML`, pure `createE
 ## Development
 
 ```
-npm test        # run 988 deterministic tests (node --test, zero dependencies)
+npm test        # run 992 deterministic tests (node --test, zero dependencies)
 npm run check   # 45 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 

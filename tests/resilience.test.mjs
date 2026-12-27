@@ -4,10 +4,11 @@
 // shifted strategies with calling the core engine directly, reserve solver
 // battery behavior (holds during non-event, discharges at max during event),
 // grid cap enforcement with unserved load tracking, delta math, determinism,
-// zero NaN/undefined/Infinity, formatting helpers, SW v10 contract
+// zero NaN/undefined/Infinity, formatting helpers, SW v11 contract
 // (resilience.js precached), UI hygiene (zero innerHTML in resilience render,
-// 44px scenario buttons, theme-safe SVG tokens), and zero diff in core engine
-// files and LICENSE (SHA-256 pinned).
+// 44px scenario buttons, theme-safe SVG tokens), R3 delta color specificity
+// regression, R4 unserved cell color specificity + WCAG AA contrast
+// regression, and zero diff in core engine files and LICENSE (SHA-256 pinned).
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -732,15 +733,104 @@ describe('R3 regression: delta color specificity', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v10 contract: resilience.js precached
+// R4 regression: unserved cell color specificity vs .resilience-table td
 // ---------------------------------------------------------------------------
-describe('sw.js v10 resilience contract', () => {
+describe('R4 regression: unserved cell color specificity and contrast', () => {
+  // WCAG contrast utilities (same math as tests/contrast.test.mjs).
+  function hexToRgb(hex) {
+    const h = hex.replace('#', '');
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function channelLuminance(c) {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  }
+  function relLuminance(hex) {
+    const [r, g, b] = hexToRgb(hex);
+    return 0.2126 * channelLuminance(r) + 0.7152 * channelLuminance(g) + 0.0722 * channelLuminance(b);
+  }
+  function contrastRatio(hex1, hex2) {
+    const l1 = relLuminance(hex1);
+    const l2 = relLuminance(hex2);
+    const hi = Math.max(l1, l2);
+    const lo = Math.min(l1, l2);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+  function extractVars(block) {
+    const vars = {};
+    const re = /--([a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;/g;
+    let m;
+    while ((m = re.exec(block)) !== null) {
+      vars[m[1]] = m[2];
+    }
+    return vars;
+  }
+
+  const rootMatch = CSS.match(/:root\s*\{([^}]+)\}/);
+  assert.ok(rootMatch, ':root block found');
+  const light = extractVars(rootMatch[1]);
+  const darkMatch = CSS.match(/\[data-theme='dark'\]\s*\{([^}]+)\}/);
+  assert.ok(darkMatch, "[data-theme='dark'] block found");
+  const dark = extractVars(darkMatch[1]);
+
+  test('styles.css uses .resilience-table td.resilience-unserved (specificity 0,2,1)', () => {
+    // The bare .resilience-unserved rule at (0,1,0) was overridden by
+    // .resilience-table td at (0,1,1), so brownout unserved-load cells
+    // rendered --text instead of --danger. The fix raises the selector to
+    // .resilience-table td.resilience-unserved at (0,2,1).
+    const m = CSS.match(/\.resilience-table\s+td\.resilience-unserved\s*\{([^}]*)\}/);
+    assert.ok(m, '.resilience-table td.resilience-unserved rule exists (specificity 0,2,1 > 0,1,1)');
+    assert.ok(m[1].includes('color: var(--danger)'), 'unserved cell sets color: var(--danger)');
+    // The old bare selector must not exist as a standalone rule anymore.
+    const bare = CSS.match(/(?<!td\.)\bresilience-unserved\s*\{/);
+    assert.ok(!bare, 'no bare .resilience-unserved rule remains');
+  });
+
+  test('app.js applies resilience-unserved to a td inside the resilience table', () => {
+    const start = APP_SRC.indexOf('function renderResilienceSimulator');
+    assert.ok(start >= 0, 'renderResilienceSimulator exists');
+    const end = APP_SRC.indexOf('// ML Metrics Panel', start);
+    const block = APP_SRC.slice(start, end);
+    assert.ok(
+      block.includes("unservedTd.className = 'resilience-unserved'"),
+      'app.js sets resilience-unserved class on the unserved td'
+    );
+  });
+
+  test('light theme: --danger on table cell backgrounds >= 4.5:1 (WCAG AA)', () => {
+    // Normal rows inherit the .panel background (--bg-elevated); reserve rows
+    // use --bg-sunken via .resilience-table tr.resilience-row-reserve td.
+    for (const bgVar of ['bg-elevated', 'bg-sunken']) {
+      const ratio = contrastRatio(light.danger, light[bgVar]);
+      assert.ok(
+        ratio >= 4.5,
+        `light --danger (${light.danger}) on --${bgVar} (${light[bgVar]}) = ${ratio.toFixed(2)}:1, need >= 4.5:1`
+      );
+    }
+  });
+
+  test('dark theme: --danger on table cell backgrounds >= 4.5:1 (WCAG AA)', () => {
+    for (const bgVar of ['bg-elevated', 'bg-sunken']) {
+      const ratio = contrastRatio(dark.danger, dark[bgVar]);
+      assert.ok(
+        ratio >= 4.5,
+        `dark --danger (${dark.danger}) on --${bgVar} (${dark[bgVar]}) = ${ratio.toFixed(2)}:1, need >= 4.5:1`
+      );
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SW v11 contract: resilience.js precached
+// ---------------------------------------------------------------------------
+describe('sw.js v11 resilience contract', () => {
   test('resilience.js is in STATIC_ASSETS', () => {
     assert.ok(SW_SRC.includes("'./src/engine/resilience.js'"), 'resilience.js pre-cached');
   });
 
-  test('cache name is wattwindow-v10-static', () => {
-    assert.ok(SW_CODE.includes("'v10-static'"), 'cache suffix is v10-static');
+  test('cache name is wattwindow-v11-static', () => {
+    assert.ok(SW_CODE.includes("'v11-static'"), 'cache suffix is v11-static');
+    assert.ok(!SW_CODE.includes('v10-static'), 'old v10 cache name fully removed');
     assert.ok(!SW_CODE.includes('v9-static'), 'old v9 cache name fully removed');
   });
 });

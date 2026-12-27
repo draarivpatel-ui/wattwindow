@@ -969,7 +969,7 @@ body {
   color: var(--text-muted);
   font-weight: 400;
 }
-.resilience-unserved {
+.resilience-table td.resilience-unserved {
   color: var(--danger);
   font-weight: 700;
 }
