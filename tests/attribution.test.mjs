@@ -3,7 +3,7 @@
 // across all 4 presets, exact shift-only vs battery-added breakdown,
 // annualized projections (365x), zero NaN/undefined, deterministic repeatability,
 // buildStorageDataset correctness, formatting helpers, attribution card models,
-// and SW v8 static contract (cache name, attribution.js in STATIC_ASSETS).
+// and SW v9 static contract (cache name, attribution.js + pareto.js in STATIC_ASSETS).
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -442,12 +442,13 @@ describe('buildAttributionCards', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v8 static contract
+// SW v9 static contract
 // ---------------------------------------------------------------------------
-describe('sw.js v8 static contract', () => {
-  test('cache name is wattwindow-v8-static', () => {
+describe('sw.js v9 static contract', () => {
+  test('cache name is wattwindow-v9-static', () => {
     assert.ok(SW_CODE.includes("const CACHE_PREFIX = 'wattwindow-'"), 'scoped wattwindow- prefix kept');
-    assert.ok(SW_CODE.includes("'v8-static'"), 'cache suffix is v8-static');
+    assert.ok(SW_CODE.includes("'v9-static'"), 'cache suffix is v9-static');
+    assert.ok(!SW_CODE.includes('v8-static'), 'old v8 cache name fully removed');
     assert.ok(!SW_CODE.includes('v7-static'), 'old v7 cache name fully removed');
     assert.ok(!SW_CODE.includes('v6-static'), 'old v6 cache name fully removed');
     assert.ok(!SW_CODE.includes('v5-static'), 'old v5 cache name fully removed');
@@ -455,6 +456,10 @@ describe('sw.js v8 static contract', () => {
 
   test('attribution.js is in STATIC_ASSETS', () => {
     assert.ok(SW_SRC.includes("'./src/engine/attribution.js'"), 'attribution.js pre-cached');
+  });
+
+  test('pareto.js is in STATIC_ASSETS', () => {
+    assert.ok(SW_SRC.includes("'./src/engine/pareto.js'"), 'pareto.js pre-cached');
   });
 
   test('zero origin-wide caches.match() calls', () => {

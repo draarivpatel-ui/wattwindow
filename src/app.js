@@ -21,6 +21,7 @@ import {
 import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './engine/ml-forecast.js';
 import { buildVerdictSegments, formatVerdictHeadline } from './engine/verdict.js';
 import { computeStorageAttribution, buildAttributionCards, formatUSD, formatKG, formatKW } from './engine/attribution.js';
+import { computeParetoFrontier, buildParetoSummaryRows, PARETO_WEIGHTS } from './engine/pareto.js';
 import {
   scheduleToCSV,
   summaryToCSV,
@@ -46,6 +47,7 @@ const state = {
   mlForecast: null, // { solarForecast, carbonForecast }
   mlEvalResult: null, // { oracle, mlPlanned, mlRealized, forecastDataset } when scheduleSource==='ml'
   attributionResult: null, // { baseline, tiers, attribution } from computeStorageAttribution
+  paretoResult: null, // { baseline, points } from computeParetoFrontier
   hash: '',
   demoStep: -1, // -1 = demo not active
   theme: 'light',
@@ -230,6 +232,9 @@ function recomputeAll() {
   // Storage attribution: run optimizer across 3 storage tiers on the active dataset
   state.attributionResult = computeStorageAttribution(state.dataset);
 
+  // Pareto frontier: run optimizer across 5 carbon-weight settings on the active dataset
+  state.paretoResult = computeParetoFrontier(state.dataset);
+
   // Render everything
   renderVerdict();
   renderTariffChart();
@@ -237,6 +242,7 @@ function recomputeAll() {
   renderBatteryChart();
   renderTelemetry();
   renderAttributionComparator();
+  renderParetoExplorer();
   renderMLMetrics();
   renderHash();
   renderForecastValue();
@@ -1248,6 +1254,271 @@ function renderAttributionComparator() {
 }
 
 // ---------------------------------------------------------------------------
+// Bill vs Carbon Pareto Frontier Explorer
+// ---------------------------------------------------------------------------
+function renderParetoExplorer() {
+  const svg = $('pareto-chart');
+  const buttonsContainer = $('pareto-preset-buttons');
+  const tableContainer = $('pareto-table');
+  if (!svg || !buttonsContainer || !tableContainer || !state.paretoResult) return;
+
+  svg.innerHTML = '';
+  buttonsContainer.innerHTML = '';
+  tableContainer.innerHTML = '';
+
+  const result = state.paretoResult;
+  const { baseline, points } = result;
+
+  // Determine the active point: the sweep point whose lambda matches state.lambda
+  const activeLambda = state.lambda;
+  let activePointId = null;
+  for (const p of points) {
+    if (Math.abs(p.lambda - activeLambda) < 1e-9) {
+      activePointId = p.id;
+      break;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // SVG scatter/curve chart: Daily Bill ($) on X, Daily Carbon (kg) on Y
+  // -------------------------------------------------------------------------
+  const W = 960;
+  const H = 400;
+  const padL = 72;
+  const padR = 32;
+  const padT = 48;
+  const padB = 56;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  // Include baseline in the domain so the chart shows the full picture
+  const allBills = [baseline.billUSD, ...points.map((p) => p.billUSD)];
+  const allCarbons = [baseline.carbonKG, ...points.map((p) => p.carbonKG)];
+  const minBill = Math.min(...allBills);
+  const maxBill = Math.max(...allBills);
+  const minCarbon = Math.min(...allCarbons);
+  const maxCarbon = Math.max(...allCarbons);
+  const billRange = maxBill - minBill || 1;
+  const carbonRange = maxCarbon - minCarbon || 1;
+  const billPad = billRange * 0.12;
+  const carbonPad = carbonRange * 0.12;
+  const domainMinBill = minBill - billPad;
+  const domainMaxBill = maxBill + billPad;
+  const domainMinCarbon = minCarbon - carbonPad;
+  const domainMaxCarbon = maxCarbon + carbonPad;
+
+  function xScale(bill) {
+    return padL + ((bill - domainMinBill) / (domainMaxBill - domainMinBill)) * plotW;
+  }
+  function yScale(carbon) {
+    return padT + plotH - ((carbon - domainMinCarbon) / (domainMaxCarbon - domainMinCarbon)) * plotH;
+  }
+
+  // Gridlines + axis ticks
+  const xTicks = 5;
+  for (let i = 0; i <= xTicks; i++) {
+    const val = domainMinBill + (i / xTicks) * (domainMaxBill - domainMinBill);
+    const tx = xScale(val);
+    svg.appendChild(
+      svgEl('line', {
+        x1: tx,
+        y1: padT,
+        x2: tx,
+        y2: padT + plotH,
+        stroke: 'var(--border)',
+        'stroke-width': 1,
+        'stroke-dasharray': '2 4',
+        opacity: 0.5,
+      })
+    );
+    const label = svgEl('text', {
+      x: tx,
+      y: H - padB + 18,
+      'text-anchor': 'middle',
+      'font-size': '10',
+      fill: 'var(--text-muted)',
+    });
+    label.textContent = `$${val.toFixed(2)}`;
+    svg.appendChild(label);
+  }
+
+  const yTicks = 5;
+  for (let i = 0; i <= yTicks; i++) {
+    const val = domainMinCarbon + (i / yTicks) * (domainMaxCarbon - domainMinCarbon);
+    const ty = yScale(val);
+    svg.appendChild(
+      svgEl('line', {
+        x1: padL,
+        y1: ty,
+        x2: W - padR,
+        y2: ty,
+        stroke: 'var(--border)',
+        'stroke-width': 1,
+        'stroke-dasharray': '2 4',
+        opacity: 0.5,
+      })
+    );
+    const label = svgEl('text', {
+      x: padL - 6,
+      y: ty + 3,
+      'text-anchor': 'end',
+      'font-size': '10',
+      fill: 'var(--text-muted)',
+    });
+    label.textContent = `${val.toFixed(1)} kg`;
+    svg.appendChild(label);
+  }
+
+  // Axis labels
+  const xAxisLabel = svgEl('text', {
+    x: padL + plotW / 2,
+    y: H - 8,
+    'text-anchor': 'middle',
+    'font-size': '11',
+    'font-weight': '600',
+    fill: 'var(--text-secondary)',
+  });
+  xAxisLabel.textContent = 'Daily Bill ($)';
+  svg.appendChild(xAxisLabel);
+
+  const yAxisLabel = svgEl('text', {
+    x: 16,
+    y: padT + plotH / 2,
+    'text-anchor': 'middle',
+    'font-size': '11',
+    'font-weight': '600',
+    fill: 'var(--text-secondary)',
+    transform: `rotate(-90 16 ${padT + plotH / 2})`,
+  });
+  yAxisLabel.textContent = 'Daily Carbon (kg CO2)';
+  svg.appendChild(yAxisLabel);
+
+  // Baseline reference point (hollow diamond)
+  const bx = xScale(baseline.billUSD);
+  const by = yScale(baseline.carbonKG);
+  svg.appendChild(
+    svgEl('rect', {
+      x: bx - 6,
+      y: by - 6,
+      width: 12,
+      height: 12,
+      fill: 'none',
+      stroke: 'var(--danger)',
+      'stroke-width': 2,
+      transform: `rotate(45 ${bx} ${by})`,
+    })
+  );
+  const baselineLabel = svgEl('text', {
+    x: bx,
+    y: by - 12,
+    'text-anchor': 'middle',
+    'font-size': '10',
+    'font-weight': '600',
+    fill: 'var(--danger)',
+  });
+  baselineLabel.textContent = 'Baseline';
+  svg.appendChild(baselineLabel);
+
+  // Pareto frontier curve (polyline through the 5 sweep points, sorted by bill)
+  const sortedPoints = [...points].sort((a, b) => a.billUSD - b.billUSD);
+  const curvePoints = sortedPoints.map((p) => `${xScale(p.billUSD)},${yScale(p.carbonKG)}`);
+  svg.appendChild(
+    svgEl('polyline', {
+      points: curvePoints.join(' '),
+      fill: 'none',
+      stroke: 'var(--accent)',
+      'stroke-width': 2,
+      'stroke-linejoin': 'round',
+      'stroke-linecap': 'round',
+      'stroke-dasharray': '5 3',
+      opacity: 0.7,
+    })
+  );
+
+  // Sweep points as circles, active point highlighted
+  for (const p of points) {
+    const cx = xScale(p.billUSD);
+    const cy = yScale(p.carbonKG);
+    const isActive = p.id === activePointId;
+    const radius = isActive ? 9 : 6;
+
+    svg.appendChild(
+      svgEl('circle', {
+        cx,
+        cy,
+        r: radius,
+        fill: isActive ? 'var(--accent)' : 'var(--bg-elevated)',
+        stroke: isActive ? 'var(--accent)' : 'var(--border-strong)',
+        'stroke-width': isActive ? 3 : 2,
+      })
+    );
+
+    // Point label
+    const label = svgEl('text', {
+      x: cx,
+      y: cy - radius - 6,
+      'text-anchor': 'middle',
+      'font-size': isActive ? '11' : '9',
+      'font-weight': isActive ? '700' : '600',
+      fill: isActive ? 'var(--text)' : 'var(--text-muted)',
+    });
+    label.textContent = p.pctLabel;
+    svg.appendChild(label);
+  }
+
+  // -------------------------------------------------------------------------
+  // Preset buttons: 5 clickable >=44x44px buttons that set the lambda slider
+  // -------------------------------------------------------------------------
+  for (const w of PARETO_WEIGHTS) {
+    const isActive = Math.abs(w.lambda - activeLambda) < 1e-9;
+    const btn = el('button', {
+      className: 'pareto-preset-btn' + (isActive ? ' active' : ''),
+      'data-lambda': String(w.lambda),
+      textContent: w.shortLabel,
+      title: `${w.label} (carbon weight ${w.lambda.toFixed(2)})`,
+    });
+    btn.addEventListener('click', () => {
+      state.lambda = w.lambda;
+      state.placements = null;
+      const lambdaSlider = $('lambda-slider');
+      if (lambdaSlider) lambdaSlider.value = String(w.lambda);
+      const lambdaValue = $('lambda-value');
+      if (lambdaValue) lambdaValue.textContent = w.lambda.toFixed(2);
+      recomputeAll();
+    });
+    buttonsContainer.appendChild(btn);
+  }
+
+  // -------------------------------------------------------------------------
+  // Summary table with exact numbers + marginal abatement cost per point
+  // -------------------------------------------------------------------------
+  const rows = buildParetoSummaryRows(result);
+  const table = el('table', { className: 'pareto-table' });
+  const thead = el('thead');
+  const headRow = el('tr');
+  for (const h of ['Carbon Weight', 'Daily Bill', 'Daily CO2', 'Bill Saved', 'CO2 Avoided', 'Marginal Abatement Cost']) {
+    headRow.appendChild(el('th', { textContent: h }));
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = el('tbody');
+  for (const row of rows) {
+    const tr = el('tr', { className: row.id === activePointId ? 'pareto-active-row' : '' });
+    tr.appendChild(el('td', { textContent: `${row.label} (${row.pctLabel})` }));
+    tr.appendChild(el('td', { textContent: row.billLabel }));
+    tr.appendChild(el('td', { textContent: row.carbonLabel }));
+    tr.appendChild(el('td', { textContent: row.billSavingsLabel }));
+    tr.appendChild(el('td', { textContent: row.carbonSavingsLabel }));
+    const macClass = row.isCoBenefit ? 'pareto-mac-cobenefit' : row.macLabel.includes('$') ? 'pareto-mac-cost' : 'pareto-mac-none';
+    tr.appendChild(el('td', { className: macClass, textContent: row.macLabel }));
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  tableContainer.appendChild(table);
+}
+
+// ---------------------------------------------------------------------------
 // ML Metrics Panel
 // ---------------------------------------------------------------------------
 function renderMLMetrics() {
@@ -1463,6 +1734,10 @@ function wireEvents() {
     // Attach storage attribution breakdown (computed live by the engine).
     if (state.attributionResult) {
       report.storageAttribution = state.attributionResult;
+    }
+    // Attach Pareto frontier sweep (computed live by the engine).
+    if (state.paretoResult) {
+      report.paretoFrontier = state.paretoResult;
     }
     downloadFile('wattwindow_report.json', JSON.stringify(report, null, 2), 'application/json');
   });

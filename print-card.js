@@ -9,6 +9,7 @@ import { buildDataset, PRESETS, PRESET_ORDER, hourIndex } from './src/engine/pre
 import { optimize, evaluateBaseline, evaluateForecastVsOracle, computeTelemetry, solveFlows } from './src/engine/optimizer.js';
 import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './src/engine/ml-forecast.js';
 import { computeStorageAttribution, buildAttributionCards } from './src/engine/attribution.js';
+import { computeParetoFrontier, buildParetoSummaryRows } from './src/engine/pareto.js';
 
 // Peak window: 16:00-21:00 (hours 16, 17, 18, 19, 20). Matches the app's
 // peak-zone shading and telemetry definitions.
@@ -53,8 +54,10 @@ export function findRunWindows(placement, app) {
 // optimizedResult: from optimize() or evaluateForecastVsOracle().mlRealized
 // attributionResult: optional from computeStorageAttribution() for the
 //   storage vs shifting breakdown section
+// paretoResult: optional from computeParetoFrontier() for the
+//   bill vs carbon frontier summary section
 // Returns a plain object with all display-ready strings (no DOM references).
-export function buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult = null) {
+export function buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult = null, paretoResult = null) {
   const baseline = baselineResult.telemetry;
   const optimized = optimizedResult.telemetry;
 
@@ -119,6 +122,18 @@ export function buildShiftCardModel(dataset, baselineResult, optimizedResult, at
       batteryAddedAnnualBillLabel: cards[1].annualizedBillLabel,
       doubleAddedBillLabel: cards[2].billLabel,
       doubleAddedAnnualBillLabel: cards[2].annualizedBillLabel,
+    };
+  }
+
+  if (paretoResult) {
+    const rows = buildParetoSummaryRows(paretoResult);
+    model.pareto = {
+      rows: rows.map((r) => ({
+        label: `${r.label} (${r.pctLabel})`,
+        billLabel: r.billLabel,
+        carbonLabel: r.carbonLabel,
+        macLabel: r.macLabel,
+      })),
     };
   }
 
@@ -189,7 +204,13 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       optimizedResult = optimize(dataset);
     }
 
-    return { dataset, baselineResult, optimizedResult, attributionResult: computeStorageAttribution(dataset) };
+    return {
+      dataset,
+      baselineResult,
+      optimizedResult,
+      attributionResult: computeStorageAttribution(dataset),
+      paretoResult: computeParetoFrontier(dataset),
+    };
   }
 
   // Render the shift card into the #print-shift-card container.
@@ -270,6 +291,33 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       container.appendChild(attrBox);
     }
 
+    // Pareto frontier summary (if available)
+    if (model.pareto) {
+      const paretoBox = el('div', 'print-card-savings');
+      paretoBox.appendChild(el('h3', null, 'Bill vs Carbon Frontier'));
+      const paretoTable = el('table', 'print-card-table');
+      const pHead = el('thead');
+      const pHeadRow = el('tr');
+      pHeadRow.appendChild(el('th', null, 'Carbon Weight'));
+      pHeadRow.appendChild(el('th', null, 'Daily Bill'));
+      pHeadRow.appendChild(el('th', null, 'Daily CO2'));
+      pHeadRow.appendChild(el('th', null, 'Cost per Tonne Avoided'));
+      pHead.appendChild(pHeadRow);
+      paretoTable.appendChild(pHead);
+      const pBody = el('tbody');
+      for (const row of model.pareto.rows) {
+        const tr = el('tr');
+        tr.appendChild(el('td', null, row.label));
+        tr.appendChild(el('td', null, row.billLabel));
+        tr.appendChild(el('td', null, row.carbonLabel));
+        tr.appendChild(el('td', null, row.macLabel));
+        pBody.appendChild(tr);
+      }
+      paretoTable.appendChild(pBody);
+      paretoBox.appendChild(paretoTable);
+      container.appendChild(paretoBox);
+    }
+
     // Footer
     container.appendChild(
       el('p', 'print-card-footer', 'Generated offline by WattWindow. Zero backend, zero tracking. Same input, same plan, every time.')
@@ -281,8 +329,8 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     if (!btn) return;
     btn.addEventListener('click', () => {
       const state = readStateFromDom();
-      const { dataset, baselineResult, optimizedResult, attributionResult } = computeResults(state);
-      const model = buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult);
+      const { dataset, baselineResult, optimizedResult, attributionResult, paretoResult } = computeResults(state);
+      const model = buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult, paretoResult);
       renderShiftCard(model);
       window.print();
     });

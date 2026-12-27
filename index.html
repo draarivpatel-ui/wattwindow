@@ -121,6 +121,24 @@
       <div id="attribution-cards" class="attribution-cards"></div>
     </section>
 
+    <!-- Bill vs Carbon Pareto Frontier Explorer -->
+    <section id="section-pareto" class="panel" aria-labelledby="pareto-heading">
+      <div class="panel-header">
+        <h2 id="pareto-heading">Bill vs Carbon Pareto Frontier</h2>
+      </div>
+      <p class="pareto-intro">
+        Sweep the carbon weight from 0% Bill-First to 100% Carbon-First. Every point is a live
+        optimizer run on your active scenario. Click a preset to jump the carbon weight slider
+        and re-optimize instantly. The marginal abatement cost shows what each tonne of CO2
+        avoided costs in extra bill dollars, or flags a co-benefit when carbon drops for free.
+      </p>
+      <div class="chart-container">
+        <svg id="pareto-chart" viewBox="0 0 960 400" role="img" aria-label="Pareto frontier scatter chart: daily bill vs daily carbon across 5 carbon-weight settings"></svg>
+      </div>
+      <div id="pareto-preset-buttons" class="pareto-preset-buttons" role="group" aria-label="Carbon weight presets"></div>
+      <div id="pareto-table" class="pareto-table-wrapper"></div>
+    </section>
+
     <!-- Step 4: ML Forecaster Panel -->
     <section id="section-ml" class="panel" aria-labelledby="ml-heading">
       <div class="panel-header">

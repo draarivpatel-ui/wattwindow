@@ -3,8 +3,8 @@
 // malformed/hostile hash rejection (prototype pollution, unknown keys, NaN,
 // Infinity, huge numbers), print shift card content accuracy, and zero diff
 // in core src/ engine files and LICENSE (SHA-256 pinned). app.js is pinned
-// to its v6 hash (modified for the storage attribution comparator); all
-// core engine files remain byte-identical to v4.1 HEAD 5524f79.
+// to its v7 hash (modified for the storage attribution comparator and the
+// Pareto frontier explorer); all core engine files remain byte-identical.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,13 +28,13 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ---------------------------------------------------------------------------
 // SHA-256 pinned hashes of src/ and LICENSE.
 // Core engine files (constraints, export, ml-forecast, optimizer, presets,
-// verdict) and LICENSE are pinned to v4.1 HEAD 5524f79 (zero diff required).
-// app.js is pinned to its v6 hash (intentionally modified for the storage
-// attribution comparator UI).
+// verdict) and LICENSE are pinned (zero diff required).
+// app.js is pinned to its v7 hash (intentionally modified for the storage
+// attribution comparator UI and the Pareto frontier explorer).
 // ---------------------------------------------------------------------------
 
 const PINNED_HASHES = {
-  'src/app.js': 'b07a0990b7717954069a01ca89c5a436d4bc64a0ba914d5e19a67c4b4ef5c46e',
+  'src/app.js': '920322504af9681257a3a1e0867dd2dfafa0f25b9df10589edbcfc5a3a4dd88f',
   'src/engine/constraints.js': '499514aff5fac0245a61fad86387141a7d1c8456830b0ffb0f10e6ad91492da6',
   'src/engine/export.js': 'aabf21c6044933fc03ec250a3be6a5af47b317baf0842c69279a6e9fe8fe8fc5',
   'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
