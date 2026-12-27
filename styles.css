@@ -957,15 +957,15 @@ body {
   background: var(--bg-sunken);
   font-weight: 700;
 }
-.resilience-delta-good {
+.resilience-table td.resilience-delta-good {
   color: var(--success);
   font-weight: 700;
 }
-.resilience-delta-warn {
+.resilience-table td.resilience-delta-warn {
   color: var(--warning);
   font-weight: 700;
 }
-.resilience-delta-neutral {
+.resilience-table td.resilience-delta-neutral {
   color: var(--text-muted);
   font-weight: 400;
 }

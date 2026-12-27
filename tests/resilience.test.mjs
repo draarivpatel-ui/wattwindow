@@ -708,6 +708,30 @@ describe('R2 regression: negative delta display formatting', () => {
 });
 
 // ---------------------------------------------------------------------------
+// R3 regression: delta color specificity vs .resilience-table td
+// ---------------------------------------------------------------------------
+describe('R3 regression: delta color specificity', () => {
+  test('styles.css delta selectors out-specify .resilience-table td', () => {
+    // .resilience-table td is specificity (0,1,1); the delta rules must be
+    // .resilience-table td.resilience-delta-* at (0,2,1) so their colors win.
+    const tdRule = CSS.match(/\.resilience-table\s+td\s*\{([^}]*)\}/);
+    assert.ok(tdRule, '.resilience-table td rule exists');
+    assert.ok(tdRule[1].includes('color: var(--text)'), 'td base rule sets color: var(--text)');
+    const expected = {
+      'resilience-delta-good': 'var(--success)',
+      'resilience-delta-warn': 'var(--warning)',
+      'resilience-delta-neutral': 'var(--text-muted)',
+    };
+    for (const [cls, token] of Object.entries(expected)) {
+      const re = new RegExp('\\.resilience-table\\s+td\\.' + cls + '\\s*\\{([^}]*)\\}');
+      const m = CSS.match(re);
+      assert.ok(m, `.resilience-table td.${cls} selector exists (specificity 0,2,1 > 0,1,1)`);
+      assert.ok(m[1].includes('color: ' + token), `.${cls} sets color: ${token}`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
 // SW v10 contract: resilience.js precached
 // ---------------------------------------------------------------------------
 describe('sw.js v10 resilience contract', () => {

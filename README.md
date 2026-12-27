@@ -286,7 +286,7 @@ The simulator renders a pure-DOM SVG line chart (zero `innerHTML`, pure `createE
 ## Development
 
 ```
-npm test        # run 987 deterministic tests (node --test, zero dependencies)
+npm test        # run 988 deterministic tests (node --test, zero dependencies)
 npm run check   # 45 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
