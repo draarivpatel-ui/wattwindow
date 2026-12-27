@@ -23,6 +23,13 @@ import { buildVerdictSegments, formatVerdictHeadline } from './engine/verdict.js
 import { computeStorageAttribution, buildAttributionCards, formatUSD, formatKG, formatKW } from './engine/attribution.js';
 import { computeParetoFrontier, buildParetoSummaryRows, PARETO_WEIGHTS } from './engine/pareto.js';
 import {
+  RESILIENCE_SCENARIOS,
+  RESILIENCE_SCENARIO_ORDER,
+  DEFAULT_RESILIENCE_SCENARIO,
+  computeResilienceComparison,
+  buildResilienceSummaryRows,
+} from './engine/resilience.js';
+import {
   scheduleToCSV,
   summaryToCSV,
   buildJSONReport,
@@ -48,6 +55,8 @@ const state = {
   mlEvalResult: null, // { oracle, mlPlanned, mlRealized, forecastDataset } when scheduleSource==='ml'
   attributionResult: null, // { baseline, tiers, attribution } from computeStorageAttribution
   paretoResult: null, // { baseline, points } from computeParetoFrontier
+  resilienceScenarioId: DEFAULT_RESILIENCE_SCENARIO,
+  resilienceResult: null, // from computeResilienceComparison
   hash: '',
   demoStep: -1, // -1 = demo not active
   theme: 'light',
@@ -235,6 +244,9 @@ function recomputeAll() {
   // Pareto frontier: run optimizer across 5 carbon-weight settings on the active dataset
   state.paretoResult = computeParetoFrontier(state.dataset);
 
+  // Resilience simulator: compare 3 strategies against the selected grid event
+  state.resilienceResult = computeResilienceComparison(state.dataset, state.resilienceScenarioId);
+
   // Render everything
   renderVerdict();
   renderTariffChart();
@@ -243,6 +255,7 @@ function recomputeAll() {
   renderTelemetry();
   renderAttributionComparator();
   renderParetoExplorer();
+  renderResilienceSimulator();
   renderMLMetrics();
   renderHash();
   renderForecastValue();
@@ -1512,6 +1525,274 @@ function renderParetoExplorer() {
     tr.appendChild(el('td', { textContent: row.carbonSavingsLabel }));
     const macClass = row.isCoBenefit ? 'pareto-mac-cobenefit' : row.macLabel.includes('$') ? 'pareto-mac-cost' : 'pareto-mac-none';
     tr.appendChild(el('td', { className: macClass, textContent: row.macLabel }));
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  tableContainer.appendChild(table);
+}
+
+// ---------------------------------------------------------------------------
+// Winter Peak-Demand & Grid-Event Resilience Simulator
+// ---------------------------------------------------------------------------
+function renderResilienceSimulator() {
+  const svg = $('resilience-chart');
+  const buttonsContainer = $('resilience-scenario-buttons');
+  const tableContainer = $('resilience-table');
+  const descEl = $('resilience-scenario-desc');
+  const disclosureEl = $('resilience-disclosure');
+  if (!svg || !buttonsContainer || !tableContainer || !state.resilienceResult) return;
+
+  svg.innerHTML = '';
+  buttonsContainer.innerHTML = '';
+  tableContainer.innerHTML = '';
+
+  const result = state.resilienceResult;
+  const { scenario, strategies, deltas, disclosure } = result;
+
+  // Scenario description and disclosure
+  if (descEl) descEl.textContent = scenario.description;
+  if (disclosureEl) disclosureEl.textContent = disclosure;
+
+  // -------------------------------------------------------------------------
+  // Scenario quick-select buttons (44px minimum touch targets)
+  // -------------------------------------------------------------------------
+  for (const id of RESILIENCE_SCENARIO_ORDER) {
+    const sc = RESILIENCE_SCENARIOS.find((s) => s.id === id);
+    if (!sc) continue;
+    const isActive = id === state.resilienceScenarioId;
+    const btn = el('button', {
+      className: 'resilience-scenario-btn' + (isActive ? ' active' : ''),
+      'data-scenario': id,
+      textContent: sc.shortLabel,
+      title: sc.name + ': ' + sc.description,
+    });
+    btn.addEventListener('click', () => {
+      state.resilienceScenarioId = id;
+      recomputeAll();
+    });
+    buttonsContainer.appendChild(btn);
+  }
+
+  // -------------------------------------------------------------------------
+  // SVG line chart: grid import kW across 24h for all 3 strategies.
+  // Event window shaded. Pure createElementNS, theme-safe CSS tokens.
+  // -------------------------------------------------------------------------
+  const W = 960;
+  const H = 340;
+  const padL = 56;
+  const padR = 24;
+  const padT = 48;
+  const padB = 56;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const barW = plotW / 24;
+
+  // Find max import across all strategies for Y scale
+  let maxImport = 1;
+  for (const key of ['baseline', 'shifted', 'reserve']) {
+    for (const r of strategies[key].rows) {
+      if (r.gridImportKW > maxImport) maxImport = r.gridImportKW;
+    }
+  }
+  maxImport *= 1.15;
+
+  function yScale(kw) {
+    return padT + plotH - (kw / maxImport) * plotH;
+  }
+  function xCenter(h) {
+    return padL + h * barW + barW / 2;
+  }
+
+  // Y-axis gridlines + tick labels
+  const yTicks = [0, maxImport / 2, maxImport];
+  for (const tick of yTicks) {
+    const ty = yScale(tick);
+    if (tick > 0) {
+      svg.appendChild(
+        svgEl('line', {
+          x1: padL,
+          y1: ty,
+          x2: W - padR,
+          y2: ty,
+          stroke: 'var(--border)',
+          'stroke-width': 1,
+          'stroke-dasharray': '2 4',
+          opacity: 0.6,
+        })
+      );
+    }
+    const label = svgEl('text', {
+      x: padL - 6,
+      y: ty + 3,
+      'text-anchor': 'end',
+      'font-size': '10',
+      fill: 'var(--text-muted)',
+    });
+    label.textContent = tick.toFixed(1) + ' kW';
+    svg.appendChild(label);
+  }
+
+  // Event window shading
+  const eventX = padL + scenario.startHour * barW;
+  const eventW = (scenario.endHour - scenario.startHour) * barW;
+  svg.appendChild(
+    svgEl('rect', {
+      x: eventX,
+      y: padT,
+      width: eventW,
+      height: plotH,
+      fill: 'var(--peak-zone)',
+      stroke: 'var(--peak-zone-border)',
+      'stroke-dasharray': '4 3',
+      rx: 4,
+    })
+  );
+  const eventLabel = svgEl('text', {
+    x: eventX + eventW / 2,
+    y: padT + 14,
+    'text-anchor': 'middle',
+    'font-size': '11',
+    'font-weight': '700',
+    fill: 'var(--danger)',
+  });
+  eventLabel.textContent = 'EVENT ' + scenario.windowLabel;
+  svg.appendChild(eventLabel);
+
+  // Grid cap line (if scenario has one)
+  if (scenario.gridCapKW !== null) {
+    const capY = yScale(scenario.gridCapKW);
+    svg.appendChild(
+      svgEl('line', {
+        x1: eventX,
+        y1: capY,
+        x2: eventX + eventW,
+        y2: capY,
+        stroke: 'var(--danger)',
+        'stroke-width': 2,
+        'stroke-dasharray': '6 3',
+      })
+    );
+    const capLabel = svgEl('text', {
+      x: eventX + eventW + 6,
+      y: capY + 3,
+      'text-anchor': 'start',
+      'font-size': '10',
+      'font-weight': '600',
+      fill: 'var(--danger)',
+    });
+    capLabel.textContent = 'cap ' + scenario.gridCapKW.toFixed(1) + ' kW';
+    svg.appendChild(capLabel);
+  }
+
+  // Three strategy lines
+  const strategyStyles = [
+    { key: 'baseline', color: 'var(--danger)', width: 2.5, dash: '' },
+    { key: 'shifted', color: 'var(--accent)', width: 2.5, dash: '' },
+    { key: 'reserve', color: 'var(--success)', width: 3, dash: '' },
+  ];
+
+  for (const style of strategyStyles) {
+    const rows = strategies[style.key].rows;
+    const points = [];
+    for (let h = 0; h < 24; h++) {
+      points.push(xCenter(h) + ',' + yScale(rows[h].gridImportKW));
+    }
+    const attrs = {
+      points: points.join(' '),
+      fill: 'none',
+      stroke: style.color,
+      'stroke-width': style.width,
+      'stroke-linejoin': 'round',
+      'stroke-linecap': 'round',
+    };
+    if (style.dash) attrs['stroke-dasharray'] = style.dash;
+    svg.appendChild(svgEl('polyline', attrs));
+
+    // Data dots at each hour
+    for (let h = 0; h < 24; h++) {
+      svg.appendChild(
+        svgEl('circle', {
+          cx: xCenter(h),
+          cy: yScale(rows[h].gridImportKW),
+          r: 2.5,
+          fill: style.color,
+        })
+      );
+    }
+  }
+
+  // Hour labels
+  for (let h = 0; h < 24; h += 2) {
+    const label = svgEl('text', {
+      x: xCenter(h),
+      y: H - padB + 18,
+      'text-anchor': 'middle',
+      'font-size': '10',
+      fill: 'var(--text-muted)',
+    });
+    label.textContent = String(h).padStart(2, '0');
+    svg.appendChild(label);
+  }
+
+  // Axis label
+  const yAxisLabel = svgEl('text', {
+    x: 14,
+    y: padT + plotH / 2,
+    'text-anchor': 'middle',
+    'font-size': '10',
+    fill: 'var(--text-muted)',
+    transform: 'rotate(-90 14 ' + (padT + plotH / 2) + ')',
+  });
+  yAxisLabel.textContent = 'Grid Import kW';
+  svg.appendChild(yAxisLabel);
+
+  // Legend
+  const legendY = 20;
+  const legendItems = [
+    { color: 'var(--danger)', label: 'Baseline Unshifted', x: padL },
+    { color: 'var(--accent)', label: 'WattWindow Shifted', x: padL + 200 },
+    { color: 'var(--success)', label: 'Shifted + Battery Reserve', x: padL + 400 },
+  ];
+  for (const item of legendItems) {
+    svg.appendChild(svgEl('rect', { x: item.x, y: legendY - 8, width: 12, height: 3, fill: item.color, rx: 1 }));
+    const t = svgEl('text', { x: item.x + 16, y: legendY - 3, 'font-size': '10', fill: 'var(--text-muted)' });
+    t.textContent = item.label;
+    svg.appendChild(t);
+  }
+
+  // -------------------------------------------------------------------------
+  // Comparison table with exact metrics and deltas
+  // -------------------------------------------------------------------------
+  const rows = buildResilienceSummaryRows(result);
+  const table = el('table', { className: 'resilience-table' });
+  const thead = el('thead');
+  const headRow = el('tr');
+  const headers = ['Strategy', 'Peak kW', 'Event kWh', 'Event Cost', 'Event CO2', 'Unserved', 'Peak Clip', 'kWh Shed', 'Bill Avoided', 'CO2 Avoided'];
+  for (const h of headers) {
+    headRow.appendChild(el('th', { textContent: h }));
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = el('tbody');
+  for (const row of rows) {
+    const tr = el('tr', { className: 'resilience-row-' + row.id });
+    tr.appendChild(el('td', { textContent: row.label }));
+    tr.appendChild(el('td', { textContent: row.peakKWLabel }));
+    tr.appendChild(el('td', { textContent: row.eventKWhLabel }));
+    tr.appendChild(el('td', { textContent: row.eventCostLabel }));
+    tr.appendChild(el('td', { textContent: row.eventCarbonLabel }));
+    const unservedTd = el('td', { textContent: row.unservedLabel });
+    if (row.unservedLabel !== 'none') unservedTd.className = 'resilience-unserved';
+    tr.appendChild(unservedTd);
+    if (row.deltaPeakLabel) {
+      tr.appendChild(el('td', { className: 'resilience-delta-good', textContent: row.deltaPeakLabel }));
+      tr.appendChild(el('td', { className: 'resilience-delta-good', textContent: row.deltaKWhLabel }));
+      tr.appendChild(el('td', { className: 'resilience-delta-good', textContent: row.deltaCostLabel }));
+      tr.appendChild(el('td', { className: 'resilience-delta-good', textContent: row.deltaCarbonLabel }));
+    } else {
+      for (let i = 0; i < 4; i++) tr.appendChild(el('td', { textContent: '...' }));
+    }
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);

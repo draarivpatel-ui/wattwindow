@@ -29,12 +29,13 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // SHA-256 pinned hashes of src/ and LICENSE.
 // Core engine files (constraints, export, ml-forecast, optimizer, presets,
 // verdict) and LICENSE are pinned (zero diff required).
-// app.js is pinned to its v7 hash (intentionally modified for the storage
-// attribution comparator UI and the Pareto frontier explorer).
+// app.js is pinned to its v8 hash (intentionally modified for the storage
+// attribution comparator UI, the Pareto frontier explorer, and the
+// grid-event resilience simulator).
 // ---------------------------------------------------------------------------
 
 const PINNED_HASHES = {
-  'src/app.js': '920322504af9681257a3a1e0867dd2dfafa0f25b9df10589edbcfc5a3a4dd88f',
+  'src/app.js': '19a3ffbc7f109bc16393029634341d9baaccf4998fa5783a803027e806256cfc',
   'src/engine/constraints.js': '499514aff5fac0245a61fad86387141a7d1c8456830b0ffb0f10e6ad91492da6',
   'src/engine/export.js': 'aabf21c6044933fc03ec250a3be6a5af47b317baf0842c69279a6e9fe8fe8fc5',
   'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',

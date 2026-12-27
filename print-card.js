@@ -10,6 +10,7 @@ import { optimize, evaluateBaseline, evaluateForecastVsOracle, computeTelemetry,
 import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './src/engine/ml-forecast.js';
 import { computeStorageAttribution, buildAttributionCards } from './src/engine/attribution.js';
 import { computeParetoFrontier, buildParetoSummaryRows } from './src/engine/pareto.js';
+import { computeResilienceComparison, buildResiliencePrintLine, DEFAULT_RESILIENCE_SCENARIO } from './src/engine/resilience.js';
 
 // Peak window: 16:00-21:00 (hours 16, 17, 18, 19, 20). Matches the app's
 // peak-zone shading and telemetry definitions.
@@ -56,8 +57,10 @@ export function findRunWindows(placement, app) {
 //   storage vs shifting breakdown section
 // paretoResult: optional from computeParetoFrontier() for the
 //   bill vs carbon frontier summary section
+// resilienceResult: optional from computeResilienceComparison() for the
+//   1-line grid-event resilience summary
 // Returns a plain object with all display-ready strings (no DOM references).
-export function buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult = null, paretoResult = null) {
+export function buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult = null, paretoResult = null, resilienceResult = null) {
   const baseline = baselineResult.telemetry;
   const optimized = optimizedResult.telemetry;
 
@@ -137,6 +140,10 @@ export function buildShiftCardModel(dataset, baselineResult, optimizedResult, at
     };
   }
 
+  if (resilienceResult) {
+    model.resilienceLine = buildResiliencePrintLine(resilienceResult);
+  }
+
   return model;
 }
 
@@ -210,6 +217,7 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       optimizedResult,
       attributionResult: computeStorageAttribution(dataset),
       paretoResult: computeParetoFrontier(dataset),
+      resilienceResult: computeResilienceComparison(dataset, DEFAULT_RESILIENCE_SCENARIO),
     };
   }
 
@@ -318,6 +326,13 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       container.appendChild(paretoBox);
     }
 
+    // Resilience summary (1 line, if available)
+    if (model.resilienceLine) {
+      container.appendChild(
+        el('p', 'print-card-resilience', model.resilienceLine)
+      );
+    }
+
     // Footer
     container.appendChild(
       el('p', 'print-card-footer', 'Generated offline by WattWindow. Zero backend, zero tracking. Same input, same plan, every time.')
@@ -326,8 +341,8 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
 
   function populateShiftCard() {
     const state = readStateFromDom();
-    const { dataset, baselineResult, optimizedResult, attributionResult, paretoResult } = computeResults(state);
-    const model = buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult, paretoResult);
+    const { dataset, baselineResult, optimizedResult, attributionResult, paretoResult, resilienceResult } = computeResults(state);
+    const model = buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult, paretoResult, resilienceResult);
     renderShiftCard(model);
   }
 

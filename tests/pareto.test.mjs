@@ -3,7 +3,7 @@
 // calling the optimizer directly at each carbon weight, marginal abatement
 // cost math (including zero-delta and co-benefit edge cases), baseline
 // accuracy, determinism, zero NaN/undefined, formatting helpers, summary
-// row models, SW v9 contract (pareto.js precached), and zero diff in core
+// row models, SW v10 contract (pareto.js precached), and zero diff in core
 // engine files and LICENSE (SHA-256 pinned).
 
 import { test, describe } from 'node:test';
@@ -395,15 +395,15 @@ describe('formatting helpers', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v9 contract: pareto.js precached
+// SW v10 contract: pareto.js precached
 // ---------------------------------------------------------------------------
-describe('sw.js v9 pareto contract', () => {
+describe('sw.js v10 pareto contract', () => {
   test('pareto.js is in STATIC_ASSETS', () => {
     assert.ok(SW_SRC.includes("'./src/engine/pareto.js'"), 'pareto.js pre-cached');
   });
 
-  test('cache name is wattwindow-v9-static', () => {
-    assert.ok(SW_CODE.includes("'v9-static'"), 'cache suffix is v9-static');
+  test('cache name is wattwindow-v10-static', () => {
+    assert.ok(SW_CODE.includes("'v10-static'"), 'cache suffix is v10-static');
   });
 });
 

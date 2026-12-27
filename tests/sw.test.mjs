@@ -1,5 +1,5 @@
 // WattWindow test suite: service worker contract and touch-target hygiene.
-// Static checks assert the sw.js source contract (v9 cache name, zero
+// Static checks assert the sw.js source contract (v10 cache name, zero
 // origin-wide caches.match, ignoreSearch on every match, waitUntil in all
 // three handlers). Behavioral checks run sw.js inside a node:vm sandbox
 // against a mock ServiceWorker environment that enforces synchronous
@@ -42,9 +42,10 @@ function deferred() {
 // ---------------------------------------------------------------------------
 
 describe('sw.js static contract', () => {
-  test('cache name is wattwindow-v9-static', () => {
+  test('cache name is wattwindow-v10-static', () => {
     assert.ok(SW_CODE.includes("const CACHE_PREFIX = 'wattwindow-'"), 'scoped wattwindow- prefix kept');
-    assert.ok(SW_CODE.includes("'v9-static'"), 'cache suffix bumped to v9-static');
+    assert.ok(SW_CODE.includes("'v10-static'"), 'cache suffix bumped to v10-static');
+    assert.ok(!SW_CODE.includes('v9-static'), 'old v9 cache name fully removed');
     assert.ok(!SW_CODE.includes('v8-static'), 'old v8 cache name fully removed');
     assert.ok(!SW_CODE.includes('v7-static'), 'old v7 cache name fully removed');
     assert.ok(!SW_CODE.includes('v6-static'), 'old v6 cache name fully removed');
@@ -206,7 +207,7 @@ describe('sw.js behavioral contract (mock SW environment)', () => {
 
     assert.equal(h.calls.waitUntil.length, 1, 'waitUntil registered synchronously during install dispatch');
     assert.equal(h.calls.waitUntilLate, 0, 'no late waitUntil registration');
-    assert.deepEqual(h.calls.open, ['wattwindow-v9-static']);
+    assert.deepEqual(h.calls.open, ['wattwindow-v10-static']);
 
     await tick();
     assert.equal(h.calls.addAll.length, 1, 'static assets pre-cached on install');
@@ -222,7 +223,7 @@ describe('sw.js behavioral contract (mock SW environment)', () => {
   test('activate deletes only stale wattwindow- caches with clients.claim inside waitUntil', async () => {
     const deleteDeferred = deferred();
     const h = createHarness({
-      cacheNames: ['wattwindow-v4-static', 'wattwindow-v5-static', 'wattwindow-v6-static', 'wattwindow-v7-static', 'wattwindow-v8-static', 'wattwindow-v9-static', 'other-app-v1'],
+      cacheNames: ['wattwindow-v4-static', 'wattwindow-v5-static', 'wattwindow-v6-static', 'wattwindow-v7-static', 'wattwindow-v8-static', 'wattwindow-v9-static', 'wattwindow-v10-static', 'other-app-v1'],
       deleteImpl: () => deleteDeferred.promise,
     });
     const event = h.makeEvent({});
@@ -234,7 +235,7 @@ describe('sw.js behavioral contract (mock SW environment)', () => {
     await tick();
     assert.deepEqual(
       h.calls.delete,
-      ['wattwindow-v4-static', 'wattwindow-v5-static', 'wattwindow-v6-static', 'wattwindow-v7-static', 'wattwindow-v8-static'],
+      ['wattwindow-v4-static', 'wattwindow-v5-static', 'wattwindow-v6-static', 'wattwindow-v7-static', 'wattwindow-v8-static', 'wattwindow-v9-static'],
       'only stale wattwindow- caches are deleted; unrelated caches untouched'
     );
     assert.equal(h.calls.claim, 0, 'clients.claim must not fire before cleanup completes');
@@ -260,7 +261,7 @@ describe('sw.js behavioral contract (mock SW environment)', () => {
     assert.deepEqual(response, { body: 'cached-css' });
     assert.equal(h.calls.fetch.length, 0, 'no network fetch for cached assets');
     assert.equal(h.calls.put.length, 0, 'no cache write on a cache hit');
-    assert.deepEqual(h.calls.open, ['wattwindow-v9-static'], 'reads scoped to the v9 cache');
+    assert.deepEqual(h.calls.open, ['wattwindow-v10-static'], 'reads scoped to the v10 cache');
     assert.equal(h.calls.match.length, 1);
     assert.equal(h.calls.match[0].options.ignoreSearch, true, 'cache.match uses ignoreSearch: true');
     await Promise.all(h.calls.waitUntil);

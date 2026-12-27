@@ -35,6 +35,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 - **Before/after telemetry cards**: bill, carbon, peak import, on-peak kWh shifted, solar self-consumption, each with delta and percent change
 - **Storage & Shifting Attribution Comparator**: runs the deterministic optimizer live across 3 storage configurations (0 kWh smart shifting only, 10 kWh current battery, 20 kWh double storage) on the active scenario and tariff. Renders an inline SVG comparison chart and 3 attribution cards that separate "Smart Appliance Shifting Savings" from "Additional Home Battery Savings" and "Double Storage Additional Savings". Every number is computed directly by the engine. Monotonicity guaranteed: 20 kWh <= 10 kWh <= 0 kWh <= baseline across all presets. Included in the printable shift card and JSON export.
 - **Bill vs Carbon Pareto Frontier Explorer**: sweeps the carbon weight (lambda) across 5 settings (0% Bill-First, 25% Cost-Leaning, 50% Balanced, 75% Carbon-Leaning, 100% Carbon-First), running the deterministic optimizer live at each setting on the active scenario, tariff sliders, battery capacity, and schedule source. Renders a pure-DOM SVG scatter/curve chart plotting Daily Bill ($) vs Daily Carbon (kg CO2) with the active operating point highlighted, 5 clickable >=44x44px preset buttons that instantly set the carbon weight slider and re-optimize, and a summary table with exact daily bill, daily carbon, bill savings vs baseline, carbon reduction vs baseline, and the marginal abatement cost ($/tonne CO2 avoided when moving from Bill-First to each lower-carbon point). Co-benefit points (carbon drops with zero extra bill cost) are honestly labeled "Co-benefit (saves money & carbon)" with $0/t. Included in the printable shift card and JSON export.
+- **Winter Peak-Demand & Grid-Event Resilience Simulator**: stress-tests the optimized schedule against 4 deterministic 4-hour winter grid-emergency scenarios (Peak Demand Alert 17:00-21:00, Extreme Cold Snap 06:00-10:00, Transformer Brownout Cap 18:00-22:00 with a hard 3.0 kW import ceiling, Winter Evening Ramp 16:00-20:00). Compares Baseline Unshifted Load, WattWindow Shifted Load, and Shifted + Battery Reserve on exact kW peak clipping, grid-stress kWh shed, bill surge avoided ($), and CO2 avoided (kg). All three strategies plan on the base tariff (the event is a surprise); only the reserve strategy's battery knows the event window and holds capacity for it. Renders a pure-DOM SVG line chart with the event window shaded, 4 clickable >=44x44px scenario buttons, and a comparison table with exact metrics and deltas. Includes honest disclosure that modeled grid events are deterministic planning scenarios, not predictions. A compact 1-line resilience summary is included on the printable shift card.
 - **CSV + JSON export**: 19-column schedule CSV, 6-row summary CSV, full JSON report with a comparison section (on-peak kWh shifted, bill and carbon savings) plus the full storage attribution breakdown
 - **Zero-backend shareable plan link**: "Copy Plan Link" button encodes the active preset, tariff sliders, carbon weight, and schedule source into a compact validated `#home=...` URL hash. Strict key whitelist, range clamping, zero prototype pollution, graceful silent dismissal of malformed hashes. Recipients open the link and see the exact same plan.
 - **Printable refrigerator shift card**: "Print Shift Card" button renders an ink-friendly 1-page card via `@media print` showing tonight's optimized run window for each appliance, exact avoided kg CO2 and bill savings vs naive evening timing, and the grid peak hours to skip. All values rendered via pure `textContent` (zero XSS).
@@ -49,7 +50,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 index.html              Single page, semantic HTML, zero external references
 styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts, @media print shift card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v9 cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v10 cache prefix only)
 share.js                Zero-backend shareable plan link (#home= hash encode/decode + Copy button)
 print-card.js           Printable refrigerator shift card (pure model + @media print rendering)
 .nojekyll               0-byte file for GitHub Pages ES module support
@@ -64,15 +65,17 @@ src/
     verdict.js          Pure live-verdict formatter (bill, peak shift, CO2 takeaway)
     attribution.js      3-tier storage attribution comparator (shifting vs battery)
     pareto.js           5-weight Bill vs Carbon Pareto frontier sweep with marginal abatement cost
+    resilience.js       4-scenario grid-event resilience simulator (3-strategy comparison)
 tests/
   engine.test.mjs       Presets, constraints, energy balance, battery, EV, windows, SoC trajectory
   determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
   verdict.test.mjs      Verdict formatter: all presets, slider/drag states, zero NaN/undefined
   contrast.test.mjs     WCAG contrast ratios: all text pairs >= 4.5:1, border pairs >= 3.0:1, both themes
-  sw.test.mjs           Service worker contract: scoped v9 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
+  sw.test.mjs           Service worker contract: scoped v10 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
   share-print.test.mjs  Plan hash round-trip, hostile hash rejection, print card accuracy, zero src/ diff
-  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v9 contract, core engine zero-diff
-  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v9 contract, core engine zero-diff
+  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v10 contract, core engine zero-diff
+  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v10 contract, core engine zero-diff
+  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, SW v10 contract, UI hygiene, core engine zero-diff
 scripts/
   check.mjs             Static checks: syntax, URLs, Math.random, dashes, paths
 ```
@@ -255,11 +258,36 @@ Each point reports exact daily bill ($), daily carbon (kg CO2), bill savings vs 
 
 The explorer renders a pure-DOM SVG scatter/curve chart (zero `innerHTML`, pure `createElementNS`/`textContent`) plotting Daily Bill ($) on the X axis vs Daily Carbon (kg CO2) on the Y axis, with the baseline shown as a hollow red diamond and the active operating point highlighted. Five clickable >=44x44px preset buttons let the user jump the carbon weight slider to any sweep point and re-optimize instantly. All SVG labels and buttons use theme-safe CSS custom properties verified at WCAG AA contrast (>= 4.5:1) in both light and dark themes.
 
+## Winter Peak-Demand & Grid-Event Resilience Simulator
+
+The resilience simulator answers the grid-stress question: "What happens to my home during a 4-hour winter grid emergency?" It compares three strategies across 4 deterministic planning scenarios:
+
+| Scenario | Window | Surge Price | Surge Carbon | Grid Cap |
+|---|---|---|---|---|
+| Peak Demand Alert | 17:00-21:00 | $0.55/kWh | 0.75 kg/kWh | none |
+| Extreme Cold Snap | 06:00-10:00 | $0.48/kWh | 0.68 kg/kWh | none |
+| Transformer Brownout Cap | 18:00-22:00 | $0.62/kWh | 0.82 kg/kWh | 3.0 kW |
+| Winter Evening Ramp | 16:00-20:00 | $0.50/kWh | 0.70 kg/kWh | none |
+
+| Strategy | What it represents |
+|---|---|
+| Baseline Unshifted Load | Naive evening appliance timing, greedy battery on normal prices |
+| WattWindow Shifted Load | Deterministic optimizer on the base tariff, greedy battery |
+| Shifted + Battery Reserve | Same optimized placements, battery pre-positioned for the event |
+
+All three strategies plan on the **base dataset** (normal time-of-use tariff). The grid event is a surprise during evaluation: surge pricing, surge carbon intensity, and (for the brownout scenario) a hard import cap are applied to the event-window hours when computing metrics. Only the reserve strategy's battery knows the event window in advance; it holds capacity during non-event hours and discharges at maximum rate during the event.
+
+Each strategy reports exact **peak import kW**, **event import kWh**, **event cost at surge prices ($)**, **event carbon at surge intensity (kg CO2)**, and **unserved load kWh** (for capped scenarios). Deltas vs baseline show peak kW clipped, grid-stress kWh shed, bill surge avoided, and CO2 avoided.
+
+The simulator renders a pure-DOM SVG line chart (zero `innerHTML`, pure `createElementNS`/`textContent`) plotting grid import kW across 24 hours for all three strategies, with the event window shaded and the grid cap (when set) shown as a dashed red line. Four clickable >=44x44px scenario buttons switch between events instantly. All SVG labels use theme-safe CSS custom properties verified at WCAG AA contrast in both light and dark themes.
+
+**Honest disclosure**: modeled grid events are deterministic planning scenarios, not predictions. Surge pricing and carbon intensity are illustrative emergency values. Actual utility events vary. The simulator also honestly shows edge cases where bill-optimized scheduling can increase grid stress during unexpected events (for example, the EV road-trip preset schedules charging at hour 6, the cheapest rate, which falls inside the cold snap event window).
+
 ## Development
 
 ```
-npm test        # run 777 deterministic tests (node --test, zero dependencies)
-npm run check   # 42 static checks: syntax, external URLs, Math.random, dashes, paths
+npm test        # run 975 deterministic tests (node --test, zero dependencies)
+npm run check   # 45 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
 ## AI disclosure

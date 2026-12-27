@@ -26,6 +26,7 @@ An on-device Ridge Regression model, trained in-browser on 60 days of seeded syn
 5. **Interactive drag-and-drop constraint validation**: appliance blocks snap to hours, violations render in red with human-readable reasons, telemetry recalculates instantly. Fully keyboard-operable with screen-reader support.
 6. **Storage & Shifting Attribution Comparator**: runs the deterministic optimizer live across 3 storage configurations (0 kWh, 10 kWh, 20 kWh) on the active scenario. Separates "Smart Appliance Shifting Savings" from "Additional Home Battery Savings" with exact engine-computed numbers, an inline SVG comparison chart, and 3 attribution cards. Answers the #1 homeowner question: "How much of my savings comes from smart shifting alone vs adding a home battery?" Monotonicity guaranteed by construction (best-achievable-with-at-most-N-kWh). Included in the printable shift card and JSON export.
 7. **Bill vs Carbon Pareto Frontier Explorer** (new in v7): sweeps the carbon weight across 5 settings (0% Bill-First to 100% Carbon-First), running the deterministic optimizer live at each setting. Renders a pure-DOM SVG scatter chart plotting Daily Bill vs Daily Carbon with the active point highlighted, 5 clickable >=44x44px preset buttons for instant re-optimization, and a summary table with exact bill, carbon, savings, and the real climate-economics metric: marginal abatement cost ($/tonne CO2 avoided). Co-benefit points where carbon drops for zero extra cost are honestly labeled. Included in the printable shift card and JSON export.
+8. **Winter Peak-Demand & Grid-Event Resilience Simulator** (new in v8): stress-tests the optimized schedule against 4 deterministic 4-hour winter grid-emergency scenarios (Peak Demand Alert, Extreme Cold Snap, Transformer Brownout Cap with a hard 3.0 kW import ceiling, Winter Evening Ramp). Compares Baseline Unshifted Load, WattWindow Shifted Load, and Shifted + Battery Reserve on exact kW peak clipping, grid-stress kWh shed, bill surge avoided ($), and CO2 avoided (kg). All strategies plan on the base tariff (the event is a surprise); only the reserve strategy's battery knows the event window and holds capacity for it. Renders a pure-DOM SVG line chart with the event window shaded, 4 clickable >=44x44px scenario buttons, and a comparison table. Includes honest disclosure that modeled grid events are deterministic planning scenarios, not predictions, and honestly shows edge cases where bill-optimized scheduling can increase grid stress during unexpected events. A compact 1-line resilience summary is included on the printable shift card.
 
 ## Impact
 
@@ -46,6 +47,7 @@ Measured across all 4 scenario presets (see README for full verified numbers tab
 - **ML forecast honesty**: ML-planned schedules evaluated on actuals have zero constraint violations and strictly beat baseline on bill across all 4 presets; the Value of Perfect Foresight gap is non-negative everywhere
 - **Storage attribution** (new in v6): smart shifting alone delivers 57-87% of total bill savings depending on preset. On Winter Peak Weekday, shifting saves $7.15/day ($2,611/yr) while adding a 10 kWh battery saves an additional $1.12/day ($407/yr). Doubling to 20 kWh adds $0.00/day on Winter and Summer presets (the optimizer already captures all arbitrage with 10 kWh) but adds $0.82/day on EV Road-Trip Night and $0.71/day on Cloudy Low-Solar Day. This gives homeowners the exact data they need to decide whether a battery purchase is worth it for their specific tariff and usage pattern.
 - **Pareto frontier** (new in v7): the Bill vs Carbon frontier explorer shows the exact marginal abatement cost ($/tonne CO2) of moving from bill-first optimization toward carbon-first optimization across 5 carbon-weight settings. Homeowners see honestly whether carbon reduction costs extra money or is a co-benefit (saves both). Every number is computed live by the deterministic optimizer on the active scenario.
+- **Grid-event resilience** (new in v8): the resilience simulator shows exactly how much peak kW a household can clip, how many grid-stress kWh it can shed, and how much bill surge and CO2 it can avoid during a 4-hour winter grid emergency, comparing unshifted load vs WattWindow shifting vs shifting plus battery reserve. On Winter Peak Weekday during a Peak Demand Alert (17:00-21:00), the baseline naive schedule imports 29.91 kWh at a 13.10 kW peak during the event; WattWindow shifting eliminates event-window import entirely by moving flexible loads to off-peak hours. During a Transformer Brownout Cap (3.0 kW hard ceiling, 18:00-22:00), the baseline schedule causes 25.11 kWh of unserved load (brownout) while the shifted schedule avoids it completely. The simulator honestly discloses that modeled events are deterministic planning scenarios, not predictions, and shows edge cases where bill-optimized scheduling can increase grid stress during unexpected events.
 
 Target audience: any household on a time-of-use tariff with flexible loads and optional rooftop solar or a home battery. The app requires zero hardware, zero installation, and zero technical knowledge. Annualized savings are shown on every telemetry card.
 
@@ -75,11 +77,11 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 ## Technical highlights
 
 - **Zero runtime dependencies**: plain HTML, CSS, and ES modules. No Vite, no React, no npm packages, no CDN fonts, no external URLs.
-- **777 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy and native beforeprint support, zero src/ diff verification, 3-tier storage attribution monotonicity and exact breakdown, 5-weight Pareto frontier optimizer parity and marginal abatement cost math, and more. **777 tests total** as of v7.
-- **Static check script** (42 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
+- **975 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy and native beforeprint support, zero src/ diff verification, 3-tier storage attribution monotonicity and exact breakdown, 5-weight Pareto frontier optimizer parity and marginal abatement cost math, 4-scenario grid-event resilience 3-strategy comparison with reserve solver battery behavior and grid cap enforcement, and more. **975 tests total** as of v8.
+- **Static check script** (45 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
 - **Performance**: optimizer runs in under 50 ms for the full 24-hour horizon.
 - **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels, keyboard-operable schedule grid with live screen-reader announcements.
-- **Offline-first PWA**: scoped service worker (`wattwindow-v9` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
+- **Offline-first PWA**: scoped service worker (`wattwindow-v10` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
 - **Zero-backend sharing**: "Copy Plan Link" encodes the full household plan into a validated URL hash. No server, no account, no database. The link itself is the state.
 - **Printable shift card**: one click renders an ink-friendly refrigerator card with tonight's optimized appliance windows, exact dollar and CO2 savings, and peak hours to skip.
 
@@ -89,9 +91,9 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 index.html              Single-page app, semantic HTML
 styles.css              Light + dark themes, zero external fonts, @media print card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (v9 cache)
+sw.js                   Scoped service worker (v10 cache)
 share.js                Shareable plan link (#home= hash) + Copy button
-print-card.js           Printable refrigerator shift card (incl. attribution + pareto breakdown)
+print-card.js           Printable refrigerator shift card (incl. attribution + pareto + resilience summary)
 .nojekyll               GitHub Pages ES module support
 LICENSE                 MIT
 README.md               Full documentation with verified numbers
@@ -106,7 +108,8 @@ src/
     verdict.js          Pure live-verdict formatter
     attribution.js      3-tier storage attribution comparator
     pareto.js           5-weight Bill vs Carbon Pareto frontier with marginal abatement cost
-tests/                  777 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print, attribution, pareto)
+    resilience.js       4-scenario grid-event resilience simulator (3-strategy comparison)
+tests/                  975 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print, attribution, pareto, resilience)
 scripts/check.mjs       Static analysis checks
 ```
 

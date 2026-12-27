@@ -139,6 +139,26 @@
       <div id="pareto-table" class="pareto-table-wrapper"></div>
     </section>
 
+    <!-- Winter Peak-Demand & Grid-Event Resilience Simulator -->
+    <section id="section-resilience" class="panel" aria-labelledby="resilience-heading">
+      <div class="panel-header">
+        <h2 id="resilience-heading">Grid-Event Resilience Simulator</h2>
+      </div>
+      <p class="resilience-intro">
+        Stress-test your optimized schedule against a 4-hour winter grid emergency.
+        Compare Baseline Unshifted Load, WattWindow Shifted Load, and Shifted + Battery
+        Reserve on exact kW peak clipping, grid-stress kWh shed, bill surge avoided,
+        and CO2 avoided. Every number is computed live by the deterministic engine.
+      </p>
+      <div id="resilience-scenario-buttons" class="resilience-scenario-buttons" role="group" aria-label="Grid event scenarios"></div>
+      <p id="resilience-scenario-desc" class="resilience-scenario-desc"></p>
+      <div class="chart-container">
+        <svg id="resilience-chart" viewBox="0 0 960 340" role="img" aria-label="Grid import kW across 24 hours for three resilience strategies with the event window shaded"></svg>
+      </div>
+      <div id="resilience-table" class="resilience-table-wrapper"></div>
+      <p id="resilience-disclosure" class="resilience-disclosure"></p>
+    </section>
+
     <!-- Step 4: ML Forecaster Panel -->
     <section id="section-ml" class="panel" aria-labelledby="ml-heading">
       <div class="panel-header">
