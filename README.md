@@ -34,9 +34,9 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 - **Live verdict strip**: compact engine-computed takeaway at the top of the page showing daily bill before/after with percent drop, on-peak kWh shifted, and daily CO2 impact; updates reactively on preset switch, drag, slider move, optimize, and reset
 - **Before/after telemetry cards**: bill, carbon, peak import, on-peak kWh shifted, solar self-consumption, each with delta and percent change
 - **Storage & Shifting Attribution Comparator**: runs the deterministic optimizer live across 3 storage configurations (0 kWh smart shifting only, 10 kWh current battery, 20 kWh double storage) on the active scenario and tariff. Renders an inline SVG comparison chart and 3 attribution cards that separate "Smart Appliance Shifting Savings" from "Additional Home Battery Savings" and "Double Storage Additional Savings". Every number is computed directly by the engine. Monotonicity guaranteed: 20 kWh <= 10 kWh <= 0 kWh <= baseline across all presets. Included in the printable shift card and JSON export.
-- **Bill vs Carbon Pareto Frontier Explorer**: sweeps the carbon weight (lambda) across 5 settings (0% Bill-First, 25% Cost-Leaning, 50% Balanced, 75% Carbon-Leaning, 100% Carbon-First), running the deterministic optimizer live at each setting on the active scenario, tariff sliders, battery capacity, and schedule source. Renders a pure-DOM SVG scatter/curve chart plotting Daily Bill ($) vs Daily Carbon (kg CO2) with the active operating point highlighted, 5 clickable >=44x44px preset buttons that instantly set the carbon weight slider and re-optimize, and a summary table with exact daily bill, daily carbon, bill savings vs baseline, carbon reduction vs baseline, and the marginal abatement cost ($/tonne CO2 avoided when moving from Bill-First to each lower-carbon point). Co-benefit points (carbon drops with zero extra bill cost) are honestly labeled "Co-benefit (saves money & carbon)" with $0/t. Included in the printable shift card and JSON export.
+- **Bill vs Carbon Pareto Frontier Explorer**: sweeps the carbon weight (lambda, $/kg CO2) across 5 settings chosen to span the schedule crossover thresholds found by a fine engine sweep (0.00 Bill-First, 0.25 Cost-Leaning, 0.60 Balanced, 0.70 Carbon-Leaning, 2.50 Carbon-First), running the deterministic optimizer live at each setting on the active scenario, tariff sliders, battery capacity, and schedule source. Renders a pure-DOM SVG scatter/curve chart plotting Daily Bill ($) vs Daily Carbon (kg CO2) with the active operating point highlighted, 5 clickable >=44x44px preset buttons that instantly set the carbon weight slider and re-optimize, and a summary table with exact daily bill, daily carbon, bill savings vs baseline, carbon reduction vs baseline, and the marginal abatement cost ($/tonne CO2 avoided when moving from Bill-First to each lower-carbon point). Co-benefit points (carbon drops with zero extra bill cost) are honestly labeled "Co-benefit (saves money & carbon)" with $0/t. Points whose schedule is byte-identical to an earlier weight are honestly labeled with the duplicate weight and render with reduced opacity, because the optimizer genuinely has only a few distinct schedule outcomes per preset across the whole lambda range. Included in the printable shift card and JSON export.
 - **Winter Peak-Demand & Grid-Event Resilience Simulator**: stress-tests the optimized schedule against 4 deterministic 4-hour winter grid-emergency scenarios (Peak Demand Alert 17:00-21:00, Extreme Cold Snap 06:00-10:00, Transformer Brownout Cap 18:00-22:00 with a hard 3.0 kW import ceiling, Winter Evening Ramp 16:00-20:00). Compares Baseline Unshifted Load, WattWindow Shifted Load, and Shifted + Battery Reserve on exact kW peak clipping, grid-stress kWh shed, bill surge avoided ($), and CO2 avoided (kg). All three strategies plan on the base tariff (the event is a surprise); only the reserve strategy's battery knows the event window and holds capacity for it. Renders a pure-DOM SVG line chart with the event window shaded, 4 clickable >=44x44px scenario buttons, and a comparison table with exact metrics and deltas. Includes honest disclosure that modeled grid events are deterministic planning scenarios, not predictions. A compact 1-line resilience summary is included on the printable shift card.
-- **Forecast Uncertainty & Error-Budget Sensitivity Panel**: answers "How robust is the ML-planned schedule when the forecast is wrong?" Applies deterministic +/-10% / +/-20% perturbations to the on-device Ridge forecaster's solar and carbon predictions across 5 error levels (-20%, -10%, Base, +10%, +20%). At each level the deterministic optimizer re-plans on the perturbed forecast, then the plan is evaluated on the same realized actuals. Renders a pure-DOM SVG dual-axis line chart plotting daily bill ($) and daily carbon (kg CO2) across the error spectrum with the base forecast highlighted, 5 clickable >=44x44px error-level buttons, and a summary table with exact bill, carbon, peak import, constraint violation counts, and deltas vs the base forecast. Includes OWASP-safe CSV export with formula-injection neutralization (cells starting with =, +, -, @ are single-quote prefixed) and a 1-line sensitivity summary on the printable shift card. Every number is computed live by the engine.
+- **Forecast Uncertainty & Error-Budget Sensitivity Panel**: answers "How robust is the ML-planned schedule when the forecast is wrong?" Applies deterministic +/-10% / +/-20% perturbations to the on-device Ridge forecaster's solar and carbon predictions across 5 error levels (-20%, -10%, Base, +10%, +20%). At each level the deterministic optimizer re-plans on the perturbed forecast, then the plan is evaluated on the same realized actuals. The sweep is evaluated at the user's carbon weight when forecast error actually changes schedule decisions there; at the default bill-only weight (lambda = 0), where forecast error cannot move any placement decision, it is evaluated at a disclosed balanced carbon weight (0.55 or 0.70 $/kg, verified non-flat on all 4 presets) and the panel, CSV export, JSON report, and print card all state the exact evaluated weight. Renders a pure-DOM SVG dual-axis line chart plotting daily bill ($) and daily carbon (kg CO2) across the error spectrum with the base forecast highlighted, 5 clickable >=44x44px error-level buttons, and a summary table with exact bill, carbon, peak import, constraint violation counts, and deltas vs the base forecast. Includes OWASP-safe CSV export with formula-injection neutralization (cells starting with =, +, -, @ are single-quote prefixed) and a 1-line sensitivity summary on the printable shift card. Every number is computed live by the engine.
 - **CSV + JSON export**: 19-column schedule CSV, 6-row summary CSV, full JSON report with a comparison section (on-peak kWh shifted, bill and carbon savings) plus the full storage attribution breakdown
 - **Zero-backend shareable plan link**: "Copy Plan Link" button encodes the active preset, tariff sliders, carbon weight, and schedule source into a compact validated `#home=...` URL hash. Strict key whitelist, range clamping, zero prototype pollution, graceful silent dismissal of malformed hashes. Recipients open the link and see the exact same plan.
 - **Printable refrigerator shift card**: "Print Shift Card" button renders an ink-friendly 1-page card via `@media print` showing tonight's optimized run window for each appliance, exact avoided kg CO2 and bill savings vs naive evening timing, and the grid peak hours to skip. All values rendered via pure `textContent` (zero XSS).
@@ -51,7 +51,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 index.html              Single page, semantic HTML, zero external references
 styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts, @media print shift card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v12-static cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v13-static cache prefix only)
 share.js                Zero-backend shareable plan link (#home= hash encode/decode + Copy button)
 print-card.js           Printable refrigerator shift card (pure model + @media print rendering)
 .nojekyll               0-byte file for GitHub Pages ES module support
@@ -65,20 +65,22 @@ src/
     export.js           CSV generation, FNV-1a hash, JSON report
     verdict.js          Pure live-verdict formatter (bill, peak shift, CO2 takeaway)
     attribution.js      3-tier storage attribution comparator (shifting vs battery)
-    pareto.js           5-weight Bill vs Carbon Pareto frontier sweep with marginal abatement cost
+    pareto.js           5-weight crossover-spanning Bill vs Carbon Pareto frontier sweep with marginal abatement cost
     resilience.js       4-scenario grid-event resilience simulator (3-strategy comparison)
-    sensitivity.js      5-level forecast uncertainty sensitivity sweep with OWASP-safe CSV export
+    sensitivity.js      5-level forecast uncertainty sensitivity sweep with disclosed evaluated weight and OWASP-safe CSV export
 tests/
   engine.test.mjs       Presets, constraints, energy balance, battery, EV, windows, SoC trajectory
   determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
   verdict.test.mjs      Verdict formatter: all presets, slider/drag states, zero NaN/undefined
   contrast.test.mjs     WCAG contrast ratios: all text pairs >= 4.5:1, border pairs >= 3.0:1, both themes
-  sw.test.mjs           Service worker contract: scoped v12 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
+  sw.test.mjs           Service worker contract: scoped v13 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
   share-print.test.mjs  Plan hash round-trip, hostile hash rejection, print card accuracy, zero src/ diff
-  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v12 contract, core engine zero-diff
-  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v12 contract, core engine zero-diff
-  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity + WCAG AA contrast (R4 regression), SW v12 contract, UI hygiene, core engine zero-diff
-  sensitivity.test.mjs  5-level forecast uncertainty sensitivity: perturbed-forecast planning, actuals evaluation, delta math, determinism, OWASP CSV neutralization, SW v12 contract, UI hygiene, core engine zero-diff
+  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v13 contract, core engine zero-diff
+  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v13 contract, core engine zero-diff
+  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity + WCAG AA contrast (R4 regression), SW v13 contract, UI hygiene, core engine zero-diff
+  sensitivity.test.mjs  5-level forecast uncertainty sensitivity: perturbed-forecast planning, actuals evaluation, delta math, determinism, OWASP CSV neutralization, disclosed balanced-weight evaluation, SW v13 contract, UI hygiene, core engine zero-diff
+  copy-accuracy.test.mjs  Submitted-copy numerical accuracy: README/DEVPOST shifting-share figures recomputed live from the engine (P0-1 regression)
+  preset-freshness.test.mjs  Preset-switch state freshness: selectPreset clears placements, 0 phantom violations (P1-1 regression)
 scripts/
   check.mjs             Static checks: syntax, URLs, Math.random, dashes, paths
 ```
@@ -243,7 +245,7 @@ Attribution breakdown for Winter Peak Weekday:
 | Additional Home Battery (10 kWh) | $1.12/day | 2.01 kg/day | $407/yr | 735 kg/yr |
 | Double Storage (20 kWh) | $0.00/day | 0.00 kg/day | $0/yr | 0 kg/yr |
 
-On Winter Peak Weekday and Summer Heatwave Peak, doubling storage from 10 kWh to 20 kWh adds $0/day: the greedy optimizer already captures all available arbitrage with 10 kWh on those tariffs. On EV Road-Trip Night and Cloudy Low-Solar Day, the extra capacity adds $0.82/day and $0.71/day respectively. Smart shifting alone consistently delivers the majority of total savings (57-87% depending on preset), which is the key insight for homeowners deciding whether a battery purchase is worth it.
+On Winter Peak Weekday and Summer Heatwave Peak, doubling storage from 10 kWh to 20 kWh adds $0/day: the greedy optimizer already captures all available arbitrage with 10 kWh on those tariffs. On EV Road-Trip Night and Cloudy Low-Solar Day, the extra capacity adds $0.82/day and $0.71/day respectively. Smart shifting alone consistently delivers the majority of total savings (81.5-93.9% depending on preset, engine-verified: 86.5% Winter, 93.9% Summer, 81.5% EV Road-Trip, 87.3% Cloudy), which is the key insight for homeowners deciding whether a battery purchase is worth it.
 
 ## Bill vs Carbon Pareto Frontier
 
@@ -251,11 +253,13 @@ The Pareto frontier explorer answers the climate-economics question: "What does 
 
 | Carbon Weight | Label | What it optimizes |
 |---|---|---|
-| 0.00 (0%) | Bill-First | Pure cost minimization, carbon ignored |
-| 0.25 (25%) | Cost-Leaning | Mostly cost, slight carbon preference |
-| 0.50 (50%) | Balanced | Equal weight on cost and carbon |
-| 0.75 (75%) | Carbon-Leaning | Mostly carbon, slight cost preference |
-| 1.00 (100%) | Carbon-First | Pure carbon minimization, cost secondary |
+| 0.00 $/kg | Bill-First | Pure cost minimization, carbon ignored |
+| 0.25 $/kg | Cost-Leaning | Mostly cost, slight carbon preference |
+| 0.60 $/kg | Balanced | Carbon competitive with price at the Winter/Summer window crossover |
+| 0.70 $/kg | Carbon-Leaning | Past the Winter midday-window crossover |
+| 2.50 $/kg | Carbon-First | Deep carbon territory, past the Cloudy crossover |
+
+The five weights span the schedule crossover thresholds found by a fine engine sweep (lambda 0 to 20 $/kg in 0.05 steps) across all 4 presets, so distinct Pareto-optimal schedules appear across the frontier on every preset (3 distinct bill/carbon outcomes per preset, the maximum the deterministic optimizer produces over the entire lambda range). Weights whose schedules are byte-identical to an earlier weight are labeled with the duplicate and render with reduced opacity and a dashed stroke.
 
 Each point reports exact daily bill ($), daily carbon (kg CO2), bill savings vs baseline, carbon reduction vs baseline, and the **marginal abatement cost** ($/tonne CO2 avoided when moving from Bill-First to that point). The MAC is computed as `(bill_point - bill_billFirst) / (carbon_billFirst - carbon_point) * 1000`. When carbon drops with zero or negative extra bill cost, the point is honestly labeled a **co-benefit** ("Co-benefit (saves money & carbon)") with MAC = $0/t. When carbon does not drop, MAC is null and the label says so.
 
@@ -308,6 +312,8 @@ At each error level, the panel:
 
 Each level reports exact daily bill ($), daily carbon (kg CO2), peak import kW, constraint violation count, bill and carbon savings vs baseline, and deltas vs the base forecast level. The base level (multiplier 1.0) exactly matches the existing forecast-vs-oracle ML-realized evaluation, verified by unit tests.
 
+**Evaluated carbon weight (disclosed)**: at a bill-only carbon weight (lambda = 0) the optimizer's effective price is the tariff alone, so solar and carbon forecast perturbations cannot change any placement decision and the sweep is genuinely flat. The panel therefore evaluates the sweep at the user's carbon weight when forecast error changes schedule decisions there, and otherwise falls back to a disclosed balanced carbon weight (candidates 0.55 and 0.70 $/kg, verified against the real engine to expose forecast-error sensitivity on all 4 presets: 0.55 on Winter, Summer, and EV Road-Trip; 0.70 on Winter, EV Road-Trip, and Cloudy). The exact evaluated weight and the user's own weight are always stated in the panel weight note, the disclosure line, the CSV export (evaluation_lambda column), the JSON report, and the print card line. On the default Winter Peak Weekday load the panel shows real engine-computed variation: at the +10% and +20% levels the scheduler moves the water heater from the night window to the low-carbon midday window, changing the realized bill from $4.25 to $3.90/day and carbon from 18.29 to 15.74 kg/day. The panel also honestly discloses that this midday move leaves no valid 6-hour slot for the pool pump, which the greedy optimizer leaves unscheduled at those levels (counted in the violation column with an explicit message), so the delta is never misread as the pump running cleaner.
+
 The panel renders a pure-DOM SVG dual-axis line chart (zero `innerHTML`, pure `createElementNS`/`textContent`) plotting daily bill ($) on the left axis and daily carbon (kg CO2) on the right axis across the 5 error levels, with the base forecast highlighted by a vertical dashed marker. Five clickable >=44x44px error-level buttons let the user highlight any level in the chart and table. All SVG labels use theme-safe CSS custom properties verified at WCAG AA contrast in both light and dark themes.
 
 **OWASP-safe CSV export**: the sensitivity CSV includes formula-injection neutralization per the OWASP CSV Injection prevention cheatsheet. Any cell whose first character is `=`, `+`, `-`, or `@` is prefixed with a single quote so spreadsheet applications treat it as text, not a formula. All numeric cells are formatted to fixed decimals and cannot begin with a formula trigger character.
@@ -317,8 +323,8 @@ The panel renders a pure-DOM SVG dual-axis line chart (zero `innerHTML`, pure `c
 ## Development
 
 ```
-npm test        # run 1089 deterministic tests (node --test, zero dependencies)
-npm run check   # 48 static checks: syntax, external URLs, Math.random, dashes, paths
+npm test        # run 1135 deterministic tests (node --test, zero dependencies)
+npm run check   # 50 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
 ## AI disclosure

@@ -15,15 +15,28 @@
 import { optimize, evaluateBaseline } from './optimizer.js';
 
 // ---------------------------------------------------------------------------
-// Carbon-weight sweep definitions (alpha: 0% Bill-First to 100% Carbon-First)
+// Carbon-weight sweep definitions (lambda in $/kg CO2)
 // ---------------------------------------------------------------------------
+// The five weights span the schedule crossover thresholds found by a fine
+// engine sweep (lambda 0 to 20 $/kg in 0.05 steps) on all 4 presets. The old
+// uniform grid (0, 0.25, 0.5, 0.75, 1.0) produced byte-identical schedules
+// at 0, 0.25, and 0.5 on Winter Peak Weekday because the tariff differences
+// ($0.08-$0.32/kWh) dominate the carbon signal until lambda crosses ~0.65.
+// The new grid lands on both sides of every distinct non-dominated schedule
+// outcome on every preset, so the frontier shows the real tradeoff structure:
+//   0.00  pure cost (Bill-First)
+//   0.25  cost-leaning (below the first crossover on most presets)
+//   0.60  balanced (at the water-heater window crossover on Winter/Summer)
+//   0.70  carbon-leaning (past the Winter midday-window crossover)
+//   2.50  carbon-first (deep carbon territory; past the Cloudy crossover)
+// Every point is still computed live by the unchanged deterministic optimizer.
 
 export const PARETO_WEIGHTS = Object.freeze([
-  Object.freeze({ lambda: 0.0, id: 'bill_first', label: 'Bill-First', pctLabel: '0%', shortLabel: 'Bill-First 0%' }),
-  Object.freeze({ lambda: 0.25, id: 'cost_leaning', label: 'Cost-Leaning', pctLabel: '25%', shortLabel: '25%' }),
-  Object.freeze({ lambda: 0.5, id: 'balanced', label: 'Balanced', pctLabel: '50%', shortLabel: 'Balanced 50%' }),
-  Object.freeze({ lambda: 0.75, id: 'carbon_leaning', label: 'Carbon-Leaning', pctLabel: '75%', shortLabel: '75%' }),
-  Object.freeze({ lambda: 1.0, id: 'carbon_first', label: 'Carbon-First', pctLabel: '100%', shortLabel: 'Carbon-First 100%' }),
+  Object.freeze({ lambda: 0.0, id: 'bill_first', label: 'Bill-First', lambdaLabel: '0.00', shortLabel: 'Bill-First' }),
+  Object.freeze({ lambda: 0.25, id: 'cost_leaning', label: 'Cost-Leaning', lambdaLabel: '0.25', shortLabel: '0.25' }),
+  Object.freeze({ lambda: 0.6, id: 'balanced', label: 'Balanced', lambdaLabel: '0.60', shortLabel: '0.60' }),
+  Object.freeze({ lambda: 0.7, id: 'carbon_leaning', label: 'Carbon-Leaning', lambdaLabel: '0.70', shortLabel: '0.70' }),
+  Object.freeze({ lambda: 2.5, id: 'carbon_first', label: 'Carbon-First', lambdaLabel: '2.50', shortLabel: '2.50' }),
 ]);
 
 // ---------------------------------------------------------------------------
@@ -63,10 +76,24 @@ export function computeParetoFrontier(dataset) {
     const sweepDataset = buildParetoDataset(dataset, w.lambda);
     const result = optimize(sweepDataset);
     const t = result.telemetry;
+    // Honest disclosure: the greedy optimizer can leave a block appliance
+    // completely unscheduled at higher carbon weights (for example, the water
+    // heater moving to the low-carbon midday window leaves no valid 6-hour
+    // slot for the pool pump). validateSchedule does not flag all-zero
+    // placements, so we detect and disclose them here: a point with an
+    // unscheduled appliance must never be read as "that load ran cleaner".
+    const unplacedApplianceIds = sweepDataset.appliances
+      .filter(
+        (app) => app.type === 'block' && result.placements[app.id].every((v) => v <= 1e-6)
+      )
+      .map((app) => app.id);
+    const unplacedApplianceNames = sweepDataset.appliances
+      .filter((app) => unplacedApplianceIds.includes(app.id))
+      .map((app) => app.name);
     return {
       id: w.id,
       label: w.label,
-      pctLabel: w.pctLabel,
+      lambdaLabel: w.lambdaLabel,
       shortLabel: w.shortLabel,
       lambda: w.lambda,
       billUSD: t.billUSD,
@@ -79,8 +106,41 @@ export function computeParetoFrontier(dataset) {
       billSavingsUSD: baseline.billUSD - t.billUSD,
       carbonSavingsKG: baseline.carbonKG - t.carbonKG,
       violations: result.violations,
+      unplacedApplianceIds,
+      unplacedApplianceNames,
+      // Full-row signature used only for honest duplicate detection below.
+      rowSignature: JSON.stringify(
+        result.rows.map((r) => [
+          r.gridImportKW,
+          r.gridExportKW,
+          r.batteryChargeKW,
+          r.batteryDischargeKW,
+          r.evKW,
+          r.dishwasherKW,
+          r.laundryKW,
+          r.poolPumpKW,
+          r.waterHeaterKW,
+        ])
+      ),
     };
   });
+
+  // Honest duplicate detection: when two carbon weights produce a
+  // byte-identical schedule (same every-hour flows), the later point is
+  // marked duplicateOfId so the UI can label the overlap instead of letting
+  // stacked chart points look like a rendering bug. The optimizer genuinely
+  // has only a few distinct schedule outcomes per preset across the whole
+  // lambda range, so some overlap is physically real and is disclosed.
+  const seenSignatures = new Map();
+  for (const p of points) {
+    if (seenSignatures.has(p.rowSignature)) {
+      p.duplicateOfId = seenSignatures.get(p.rowSignature);
+    } else {
+      p.duplicateOfId = null;
+      seenSignatures.set(p.rowSignature, p.id);
+    }
+    delete p.rowSignature;
+  }
 
   // Marginal abatement cost: moving from Bill-First (index 0, lambda=0) to
   // each point. MAC = extra daily bill / daily kg CO2 avoided, scaled to
@@ -144,16 +204,28 @@ export function formatAbatementLabel(point) {
 
 // Build display-ready summary rows for the frontier table / print card.
 // Each row: { label, billLabel, carbonLabel, savingsLabel, macLabel }.
+// duplicateOfId is carried through so the UI can label byte-identical
+// schedules honestly (for example "same schedule as Bill-First").
 export function buildParetoSummaryRows(paretoResult) {
+  const labelById = new Map(paretoResult.points.map((p) => [p.id, p.label]));
   return paretoResult.points.map((p) => ({
     id: p.id,
     label: p.label,
-    pctLabel: p.pctLabel,
+    lambdaLabel: p.lambdaLabel,
     billLabel: `$${p.billUSD.toFixed(2)}`,
     carbonLabel: `${p.carbonKG.toFixed(2)} kg`,
     billSavingsLabel: `$${p.billSavingsUSD.toFixed(2)}`,
     carbonSavingsLabel: `${p.carbonSavingsKG.toFixed(2)} kg`,
     macLabel: p.abatementLabel,
     isCoBenefit: p.isCoBenefit,
+    duplicateOfId: p.duplicateOfId,
+    scheduleNote: p.duplicateOfId
+      ? 'Same schedule as ' + (labelById.get(p.duplicateOfId) || p.duplicateOfId)
+      : 'Distinct schedule',
+    unplacedApplianceIds: p.unplacedApplianceIds || [],
+    unplacedLabel:
+      p.unplacedApplianceNames && p.unplacedApplianceNames.length > 0
+        ? p.unplacedApplianceNames.join(', ') + ' unscheduled (no valid window slot)'
+        : '',
   }));
 }

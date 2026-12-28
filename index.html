@@ -127,10 +127,14 @@
         <h2 id="pareto-heading">Bill vs Carbon Pareto Frontier</h2>
       </div>
       <p class="pareto-intro">
-        Sweep the carbon weight from 0% Bill-First to 100% Carbon-First. Every point is a live
-        optimizer run on your active scenario. Click a preset to jump the carbon weight slider
-        and re-optimize instantly. The marginal abatement cost shows what each tonne of CO2
-        avoided costs in extra bill dollars, or flags a co-benefit when carbon drops for free.
+        Sweep the carbon weight (lambda, $/kg CO2) across 5 settings that span the schedule
+        crossover thresholds: 0.00 Bill-First, 0.25 Cost-Leaning, 0.60 Balanced, 0.70
+        Carbon-Leaning, 2.50 Carbon-First. Every point is a live optimizer run on your active
+        scenario. Click a preset to jump the carbon weight slider and re-optimize instantly.
+        The marginal abatement cost shows what each tonne of CO2 avoided costs in extra bill
+        dollars, or flags a co-benefit when carbon drops for free. Weights with byte-identical
+        schedules are labeled as duplicates, and any appliance the optimizer leaves unscheduled
+        at high carbon weights is disclosed on the point.
       </p>
       <div class="chart-container">
         <svg id="pareto-chart" viewBox="0 0 960 400" role="img" aria-label="Pareto frontier scatter chart: daily bill vs daily carbon across 5 carbon-weight settings"></svg>
@@ -169,8 +173,13 @@
         Dial solar and carbon forecast error from -20% to +20%. At each level
         the deterministic optimizer re-plans on the perturbed forecast, then
         the plan is evaluated on the same realized actuals. Every number is
-        computed live by the engine.
+        computed live by the engine. The sweep runs at your carbon weight
+        when forecast error changes schedule decisions there; at the default
+        bill-only weight (lambda = 0) it runs at a disclosed balanced carbon
+        weight instead, because forecast error cannot move any placement
+        decision when carbon is weighted at zero.
       </p>
+      <p id="sensitivity-weight-note" class="sensitivity-weight-note"></p>
       <div id="sensitivity-level-buttons" class="sensitivity-level-buttons" role="group" aria-label="Forecast error levels"></div>
       <div class="chart-container">
         <svg id="sensitivity-chart" viewBox="0 0 960 340" role="img" aria-label="Daily bill and carbon across five forecast error levels from minus 20 percent to plus 20 percent"></svg>
@@ -206,7 +215,7 @@
         </fieldset>
         <label class="slider-label">
           Carbon weight (lambda, $/kg CO2)
-          <input type="range" id="lambda-slider" min="0" max="1" step="0.05" value="0">
+          <input type="range" id="lambda-slider" min="0" max="2.5" step="0.05" value="0">
           <span id="lambda-value">0.00</span>
         </label>
       </div>

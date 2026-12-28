@@ -33,7 +33,7 @@ import {
   SENSITIVITY_LEVELS,
   SENSITIVITY_LEVEL_ORDER,
   DEFAULT_SENSITIVITY_LEVEL,
-  computeSensitivitySweep,
+  computeDisclosedSensitivitySweep,
   buildSensitivitySummaryRows,
   buildSensitivityViolationSummary,
   sensitivityToCSV,
@@ -162,6 +162,13 @@ function buildPresetButtons() {
 
 function selectPreset(id) {
   state.presetId = id;
+  // Reset user-edited placements on every preset switch so drag/edit
+  // overrides from the previous preset never carry over (stale placements
+  // would produce phantom constraint violations on the new preset, e.g. a
+  // 40 kWh EV charge carried onto the 56 kWh road-trip target). Matching
+  // the reset pattern used by the lambda slider, schedule source radio,
+  // Pareto buttons, tariff override, and demo reset.
+  state.placements = null;
   state.customTariff = null;
   const preset = PRESETS[id];
   state.peakPrice = Math.max(...preset.tariff);
@@ -265,9 +272,13 @@ function recomputeAll() {
   // Resilience simulator: compare 3 strategies against the selected grid event
   state.resilienceResult = computeResilienceComparison(state.dataset, state.resilienceScenarioId);
 
-  // Forecast uncertainty sensitivity: sweep +/-20% forecast error on the ML forecast
+  // Forecast uncertainty sensitivity: sweep +/-20% forecast error on the ML
+  // forecast. Uses disclosed weight selection: evaluated at the user's
+  // carbon weight when forecast error actually changes schedule decisions
+  // there, otherwise at a disclosed balanced carbon weight so the panel
+  // never renders a misleading flat line at the default bill-only weight.
   if (state.mlForecast) {
-    state.sensitivityResult = computeSensitivitySweep(state.dataset, state.mlForecast);
+    state.sensitivityResult = computeDisclosedSensitivitySweep(state.dataset, state.mlForecast);
   } else {
     state.sensitivityResult = null;
   }
@@ -801,9 +812,25 @@ function handleDrop(appId, fromHour, toHour) {
 function renderViolationBanner() {
   const banner = $('violation-banner');
   const violations = validateSchedule(state.currentRows, state.dataset);
-  if (violations.length > 0) {
+  // Honest disclosure beyond validateSchedule: a block appliance left
+  // completely unscheduled (all-zero placement) is silent in
+  // validateSchedule, which only inspects blocks that exist. At high carbon
+  // weights the greedy optimizer can leave no valid window slot for an
+  // appliance (for example the pool pump after the water heater moves to the
+  // low-carbon midday window); the banner must say so instead of implying
+  // the appliance ran.
+  const unplaced = state.placements
+    ? state.dataset.appliances.filter(
+        (app) => app.type === 'block' && state.placements[app.id].every((v) => v <= 1e-6)
+      )
+    : [];
+  const messages = [...violations];
+  for (const app of unplaced) {
+    messages.push(app.name + ': left unscheduled (no valid window slot at this carbon weight)');
+  }
+  if (messages.length > 0) {
     banner.hidden = false;
-    banner.textContent = 'Constraint violations: ' + violations.slice(0, 3).join('; ') + (violations.length > 3 ? ` (and ${violations.length - 3} more)` : '');
+    banner.textContent = 'Constraint violations: ' + messages.slice(0, 3).join('; ') + (messages.length > 3 ? ` (and ${messages.length - 3} more)` : '');
   } else {
     banner.hidden = true;
   }
@@ -1474,11 +1501,18 @@ function renderParetoExplorer() {
     })
   );
 
-  // Sweep points as circles, active point highlighted
+  // Sweep points as circles, active point highlighted. Points whose schedule
+  // is byte-identical to an earlier sweep point (duplicateOfId) render with
+  // reduced opacity and a dashed stroke so stacked overlaps are visibly
+  // explained rather than looking like a rendering bug. Points where the
+  // optimizer left a block appliance unscheduled render with an amber dashed
+  // stroke so the disclosed scheduling gap is visible on the chart.
   for (const p of points) {
     const cx = xScale(p.billUSD);
     const cy = yScale(p.carbonKG);
     const isActive = p.id === activePointId;
+    const isDuplicate = Boolean(p.duplicateOfId);
+    const hasUnplaced = p.unplacedApplianceIds && p.unplacedApplianceIds.length > 0;
     const radius = isActive ? 9 : 6;
 
     svg.appendChild(
@@ -1487,8 +1521,10 @@ function renderParetoExplorer() {
         cy,
         r: radius,
         fill: isActive ? 'var(--accent)' : 'var(--bg-elevated)',
-        stroke: isActive ? 'var(--accent)' : 'var(--border-strong)',
+        stroke: hasUnplaced && !isActive ? 'var(--warning)' : isActive ? 'var(--accent)' : 'var(--border-strong)',
         'stroke-width': isActive ? 3 : 2,
+        'stroke-dasharray': (isDuplicate || hasUnplaced) && !isActive ? '3 2' : 'none',
+        opacity: isDuplicate && !isActive ? 0.45 : 1,
       })
     );
 
@@ -1501,7 +1537,7 @@ function renderParetoExplorer() {
       'font-weight': isActive ? '700' : '600',
       fill: isActive ? 'var(--text)' : 'var(--text-muted)',
     });
-    label.textContent = p.pctLabel;
+    label.textContent = p.lambdaLabel;
     svg.appendChild(label);
   }
 
@@ -1544,13 +1580,16 @@ function renderParetoExplorer() {
   const tbody = el('tbody');
   for (const row of rows) {
     const tr = el('tr', { className: row.id === activePointId ? 'pareto-active-row' : '' });
-    tr.appendChild(el('td', { textContent: `${row.label} (${row.pctLabel})` }));
+    tr.appendChild(el('td', { textContent: `${row.label} (${row.lambdaLabel})` }));
     tr.appendChild(el('td', { textContent: row.billLabel }));
     tr.appendChild(el('td', { textContent: row.carbonLabel }));
     tr.appendChild(el('td', { textContent: row.billSavingsLabel }));
     tr.appendChild(el('td', { textContent: row.carbonSavingsLabel }));
     const macClass = row.isCoBenefit ? 'pareto-mac-cobenefit' : row.macLabel.includes('$') ? 'pareto-mac-cost' : 'pareto-mac-none';
-    tr.appendChild(el('td', { className: macClass, textContent: row.macLabel }));
+    let macText = row.macLabel;
+    if (row.duplicateOfId) macText += ' (' + row.scheduleNote + ')';
+    if (row.unplacedLabel) macText += ' (' + row.unplacedLabel + ')';
+    tr.appendChild(el('td', { className: macClass, textContent: macText }));
     tbody.appendChild(tr);
   }
   table.appendChild(tbody);
@@ -1835,6 +1874,7 @@ function renderSensitivityPanel() {
   const tableContainer = $('sensitivity-table');
   const violationEl = $('sensitivity-violation-summary');
   const disclosureEl = $('sensitivity-disclosure');
+  const weightNoteEl = $('sensitivity-weight-note');
   if (!svg || !buttonsContainer || !tableContainer || !state.sensitivityResult) return;
 
   svg.innerHTML = '';
@@ -1844,6 +1884,12 @@ function renderSensitivityPanel() {
   const result = state.sensitivityResult;
   const { points, disclosure } = result;
 
+  // Prominent evaluated-weight label: the panel always states the exact
+  // carbon weight the sweep ran at, including balanced-weight fallbacks.
+  if (weightNoteEl) {
+    weightNoteEl.textContent = result.weightNote || '';
+    weightNoteEl.classList.toggle('sensitivity-weight-fallback', result.evaluatedAtUserWeight === false);
+  }
   if (disclosureEl) disclosureEl.textContent = disclosure;
   if (violationEl) violationEl.textContent = buildSensitivityViolationSummary(result);
 

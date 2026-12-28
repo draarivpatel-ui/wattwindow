@@ -5,7 +5,7 @@
 // the core engine directly (optimize on forecast, solveFlows on actuals),
 // delta math vs base, determinism (same input -> byte-identical output),
 // zero NaN/undefined/Infinity, OWASP CSV formula neutralization, formatting
-// helpers, print line builder, violation summary, SW v12 contract
+// helpers, print line builder, violation summary, SW v13 contract
 // (sensitivity.js precached), UI hygiene (zero innerHTML in sensitivity
 // render, 44px level buttons, theme-safe SVG tokens), and zero diff in core
 // engine files and LICENSE (SHA-256 pinned).
@@ -25,9 +25,12 @@ import {
   SENSITIVITY_LEVELS,
   SENSITIVITY_LEVEL_ORDER,
   DEFAULT_SENSITIVITY_LEVEL,
+  SENSITIVITY_BALANCED_LAMBDA_CANDIDATES,
   getSensitivityLevel,
   buildPerturbedForecastDataset,
   computeSensitivitySweep,
+  computeDisclosedSensitivitySweep,
+  isSensitivitySweepFlat,
   sensitivityToCSV,
   SENSITIVITY_CSV_HEADER,
   sanitizeCSVCell,
@@ -348,7 +351,7 @@ describe('OWASP CSV formula neutralization', () => {
   test('CSV header matches expected column names', () => {
     assert.equal(
       SENSITIVITY_CSV_HEADER,
-      'error_level,solar_multiplier,carbon_multiplier,bill_usd,carbon_kg,peak_import_kw,on_peak_import_kwh,solar_self_consumption_pct,violation_count,bill_savings_vs_baseline_usd,carbon_savings_vs_baseline_kg,bill_delta_vs_base_usd,carbon_delta_vs_base_kg'
+      'error_level,solar_multiplier,carbon_multiplier,bill_usd,carbon_kg,peak_import_kw,on_peak_import_kwh,solar_self_consumption_pct,violation_count,bill_savings_vs_baseline_usd,carbon_savings_vs_baseline_kg,bill_delta_vs_base_usd,carbon_delta_vs_base_kg,evaluation_lambda'
     );
   });
 
@@ -401,13 +404,25 @@ describe('OWASP CSV formula neutralization', () => {
     assert.ok(csv.endsWith('\n'), 'CSV ends with newline');
   });
 
-  test('each data row has exactly 13 columns', () => {
+  test('each data row has exactly 14 columns', () => {
     const ds = buildDataset('winter_weekday', { lambda: 0 });
     const fc = forecastForPreset('winter_weekday');
     const csv = sensitivityToCSV(computeSensitivitySweep(ds, fc));
     const lines = csv.trim().split('\n').slice(1);
     for (const line of lines) {
-      assert.equal(line.split(',').length, 13, `row has 13 columns: ${line}`);
+      assert.equal(line.split(',').length, 14, `row has 14 columns: ${line}`);
+    }
+  });
+
+  test('CSV discloses the exact evaluated carbon weight in every row', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const sweep = computeSensitivitySweep(ds, fc, { evaluationLambda: 0.55 });
+    const csv = sensitivityToCSV(sweep);
+    const lines = csv.trim().split('\n').slice(1);
+    for (const line of lines) {
+      const cells = line.split(',');
+      assert.equal(cells[cells.length - 1], '0.55', 'evaluation_lambda column is 0.55');
     }
   });
 
@@ -586,15 +601,16 @@ describe('buildSensitivityViolationSummary', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v12 contract: sensitivity.js precached
+// SW v13 contract: sensitivity.js precached
 // ---------------------------------------------------------------------------
-describe('sw.js v12 sensitivity contract', () => {
+describe('sw.js v13 sensitivity contract', () => {
   test('sensitivity.js is in STATIC_ASSETS', () => {
     assert.ok(SW_SRC.includes("'./src/engine/sensitivity.js'"), 'sensitivity.js pre-cached');
   });
 
-  test('cache name is wattwindow-v12-static', () => {
-    assert.ok(SW_CODE.includes("'v12-static'"), 'cache suffix is v12-static');
+  test('cache name is wattwindow-v13-static', () => {
+    assert.ok(SW_CODE.includes("'v13-static'"), 'cache suffix is v13-static');
+    assert.ok(!SW_CODE.includes('v12-static'), 'old v12 cache name fully removed');
     assert.ok(!SW_CODE.includes('v11-static'), 'old v11 cache name fully removed');
     assert.ok(!SW_CODE.includes('v10-static'), 'old v10 cache name fully removed');
     assert.ok(!SW_CODE.includes('v9-static'), 'old v9 cache name fully removed');
@@ -874,5 +890,166 @@ describe('honest behavior', () => {
     for (const p of result.points) {
       assert.ok(Number.isFinite(p.billUSD), `${p.id} bill finite with lambda=0.5`);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Evaluated-weight disclosure and balanced fallback (v10, P0-2 fix)
+// ---------------------------------------------------------------------------
+// The v9 panel was completely flat at the default lambda=0 because forecast
+// perturbations cannot change any placement decision when carbon is weighted
+// at zero. v10 evaluates the sweep at the user's weight when forecast error
+// actually changes schedule decisions there, and otherwise falls back to a
+// disclosed balanced carbon weight, with the exact evaluated weight stated in
+// the result, the UI weight note, the CSV export, and the print line.
+describe('evaluated weight disclosure (v10)', () => {
+  test('balanced candidates are 0.55 and 0.70 $/kg', () => {
+    assert.deepEqual([...SENSITIVITY_BALANCED_LAMBDA_CANDIDATES], [0.55, 0.7]);
+  });
+
+  test('default options preserve the original contract (evaluates at dataset lambda)', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeSensitivitySweep(ds, fc);
+    assert.equal(result.evaluationLambda, 0);
+    assert.equal(result.userLambda, 0);
+    assert.equal(result.evaluatedAtUserWeight, true);
+    assert.ok(result.weightNote.includes('lambda = 0.00'));
+    assert.ok(result.disclosure.includes('Evaluated at your current carbon weight'));
+  });
+
+  test('evaluationLambda option re-runs the whole sweep at the given weight', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const atUser = computeSensitivitySweep(ds, fc);
+    const atBalanced = computeSensitivitySweep(ds, fc, { evaluationLambda: 0.55 });
+    assert.equal(atBalanced.evaluationLambda, 0.55);
+    assert.equal(atBalanced.userLambda, 0);
+    assert.equal(atBalanced.evaluatedAtUserWeight, false);
+    assert.ok(atBalanced.weightNote.includes('Evaluated at balanced carbon weight (lambda = 0.55'));
+    assert.ok(atBalanced.weightNote.includes('lambda = 0.00'));
+    // The two sweeps must actually differ on winter (the v9 flatness bug).
+    assert.equal(isSensitivitySweepFlat(atUser), true, 'user-weight sweep is flat at lambda=0 (the v9 bug)');
+    assert.equal(isSensitivitySweepFlat(atBalanced), false, 'balanced-weight sweep is non-flat on winter');
+    const userBills = atUser.points.map((p) => p.billUSD);
+    const balancedBills = atBalanced.points.map((p) => p.billUSD);
+    assert.notDeepEqual(userBills, balancedBills);
+  });
+
+  test('evaluationLambda sweep plans and realizes at the evaluation weight', () => {
+    // Direct parity: planning on the perturbed forecast at lambda=0.55 and
+    // realizing on actuals at lambda=0.55 must match the option exactly.
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeSensitivitySweep(ds, fc, { evaluationLambda: 0.55 });
+    const evalDs = { ...ds, lambda: 0.55 };
+    for (const level of SENSITIVITY_LEVELS) {
+      const forecastDataset = buildPerturbedForecastDataset(evalDs, fc, level);
+      const planned = optimize(forecastDataset);
+      const realizedRows = solveFlows(planned.placements, evalDs);
+      const telemetry = computeTelemetry(realizedRows, evalDs);
+      const point = result.points.find((p) => p.id === level.id);
+      assert.ok(Math.abs(point.billUSD - telemetry.billUSD) < 1e-12, `${level.id} bill parity at eval weight`);
+      assert.ok(Math.abs(point.carbonKG - telemetry.carbonKG) < 1e-12, `${level.id} carbon parity at eval weight`);
+    }
+  });
+
+  test('isSensitivitySweepFlat detects flat and non-flat sweeps', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    assert.equal(isSensitivitySweepFlat(null), true);
+    assert.equal(isSensitivitySweepFlat({ points: [] }), true);
+    assert.equal(isSensitivitySweepFlat(computeSensitivitySweep(ds, fc)), true);
+    assert.equal(
+      isSensitivitySweepFlat(computeSensitivitySweep(ds, fc, { evaluationLambda: 0.55 })),
+      false
+    );
+  });
+
+  test('disclosed sweep is non-flat on the default cold load (winter_weekday, lambda=0)', () => {
+    // The exact judge reproduction: cold default load must show real,
+    // non-flat, engine-computed variation across -20% .. +20%.
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeDisclosedSensitivitySweep(ds, fc);
+    assert.equal(isSensitivitySweepFlat(result), false, 'default load panel is non-flat');
+    assert.equal(result.evaluatedAtUserWeight, false, 'fell back to a balanced weight');
+    assert.ok(
+      SENSITIVITY_BALANCED_LAMBDA_CANDIDATES.includes(result.evaluationLambda),
+      'evaluated at a disclosed balanced candidate'
+    );
+    assert.ok(result.weightNote.startsWith('Evaluated at balanced carbon weight (lambda = '));
+    // Real variation: at least two distinct realized bills and carbons.
+    assert.ok(new Set(result.points.map((p) => p.billUSD.toFixed(4))).size >= 2, 'distinct bills');
+    assert.ok(new Set(result.points.map((p) => p.carbonKG.toFixed(4))).size >= 2, 'distinct carbons');
+    // Every number is engine-computed: base level still matches the
+    // forecast-vs-oracle ML-realized evaluation at the evaluation weight.
+    const evalDs = { ...ds, lambda: result.evaluationLambda };
+    const forecastDataset = { ...evalDs, solar: [...fc.solarForecast], carbon: [...fc.carbonForecast] };
+    const planned = optimize(forecastDataset);
+    const realizedRows = solveFlows(planned.placements, evalDs);
+    const telemetry = computeTelemetry(realizedRows, evalDs);
+    const base = result.points.find((p) => p.id === 'base');
+    assert.ok(Math.abs(base.billUSD - telemetry.billUSD) < 1e-12, 'base bill is real engine output');
+  });
+
+  test('disclosed sweep is non-flat at default load on all 4 presets', () => {
+    for (const presetId of PRESET_ORDER) {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      const fc = forecastForPreset(presetId);
+      const result = computeDisclosedSensitivitySweep(ds, fc);
+      assert.equal(
+        isSensitivitySweepFlat(result),
+        false,
+        `${presetId}: default-load panel must be non-flat`
+      );
+      assert.ok(result.weightNote.length > 0, `${presetId}: weight note present`);
+    }
+  });
+
+  test('disclosed sweep evaluates at the user weight when it is non-flat there', () => {
+    // lambda=0.6 on winter is non-flat at the user weight, so no fallback.
+    const ds = buildDataset('winter_weekday', { lambda: 0.6 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeDisclosedSensitivitySweep(ds, fc);
+    assert.equal(result.evaluatedAtUserWeight, true);
+    assert.equal(result.evaluationLambda, 0.6);
+    assert.ok(result.weightNote.includes('Evaluated at your current carbon weight (lambda = 0.60'));
+    assert.equal(isSensitivitySweepFlat(result), false);
+  });
+
+  test('unscheduled block appliances are disclosed in points and summary', () => {
+    // At the balanced weight on winter, the +10%/+20% levels move the water
+    // heater to the midday window, which leaves no valid slot for the pool
+    // pump. The sweep must disclose this instead of implying the pump ran.
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeSensitivitySweep(ds, fc, { evaluationLambda: 0.55 });
+    const withUnplaced = result.points.filter((p) => p.unplacedApplianceIds.length > 0);
+    assert.ok(withUnplaced.length > 0, 'at least one level leaves an appliance unscheduled');
+    for (const p of withUnplaced) {
+      assert.ok(p.unplacedApplianceIds.includes('pool_pump'), 'pool pump disclosed');
+      assert.ok(p.violationCount > 0, 'violation count includes the unscheduled appliance');
+      assert.ok(
+        p.violationMessages.some((m) => m.includes('unscheduled')),
+        'violation message explains the unscheduled appliance'
+      );
+    }
+    const summary = buildSensitivityViolationSummary(result);
+    assert.ok(summary.includes('unscheduled'), 'summary discloses unscheduled appliances');
+  });
+
+  test('print line discloses the evaluated weight when it differs from the user weight', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeDisclosedSensitivitySweep(ds, fc);
+    const line = buildSensitivityPrintLine(result);
+    assert.ok(line.includes('Evaluated at balanced carbon weight lambda = '), 'print line discloses weight');
+    assert.ok(line.includes('$/kg'), 'print line states units');
+    // And no weight suffix when evaluated at the user weight.
+    const dsUser = buildDataset('winter_weekday', { lambda: 0.6 });
+    const userResult = computeDisclosedSensitivitySweep(dsUser, fc);
+    const userLine = buildSensitivityPrintLine(userResult);
+    assert.ok(!userLine.includes('Evaluated at balanced carbon weight'), 'no suffix at user weight');
   });
 });

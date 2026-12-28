@@ -3,7 +3,7 @@
 // calling the optimizer directly at each carbon weight, marginal abatement
 // cost math (including zero-delta and co-benefit edge cases), baseline
 // accuracy, determinism, zero NaN/undefined, formatting helpers, summary
-// row models, SW v12 contract (pareto.js precached), and zero diff in core
+// row models, SW v13 contract (pareto.js precached), and zero diff in core
 // engine files and LICENSE (SHA-256 pinned).
 
 import { test, describe } from 'node:test';
@@ -35,8 +35,8 @@ describe('PARETO_WEIGHTS', () => {
     assert.equal(PARETO_WEIGHTS.length, 5);
   });
 
-  test('lambdas are 0.00, 0.25, 0.50, 0.75, 1.00', () => {
-    assert.deepEqual(PARETO_WEIGHTS.map((w) => w.lambda), [0, 0.25, 0.5, 0.75, 1.0]);
+  test('lambdas are 0.00, 0.25, 0.60, 0.70, 2.50 (crossover-spanning grid)', () => {
+    assert.deepEqual(PARETO_WEIGHTS.map((w) => w.lambda), [0, 0.25, 0.6, 0.7, 2.5]);
   });
 
   test('ids are bill_first, cost_leaning, balanced, carbon_leaning, carbon_first', () => {
@@ -46,8 +46,8 @@ describe('PARETO_WEIGHTS', () => {
     );
   });
 
-  test('pctLabels are 0%, 25%, 50%, 75%, 100%', () => {
-    assert.deepEqual(PARETO_WEIGHTS.map((w) => w.pctLabel), ['0%', '25%', '50%', '75%', '100%']);
+  test('lambdaLabels are 0.00, 0.25, 0.60, 0.70, 2.50', () => {
+    assert.deepEqual(PARETO_WEIGHTS.map((w) => w.lambdaLabel), ['0.00', '0.25', '0.60', '0.70', '2.50']);
   });
 
   test('all weights are frozen', () => {
@@ -143,7 +143,7 @@ describe('computeParetoFrontier', () => {
         for (const p of result.points) {
           assert.ok(p.id, 'has id');
           assert.ok(p.label, 'has label');
-          assert.ok(p.pctLabel, 'has pctLabel');
+          assert.ok(p.lambdaLabel, 'has lambdaLabel');
           assert.ok(p.shortLabel, 'has shortLabel');
           assert.equal(typeof p.lambda, 'number');
           assert.equal(typeof p.billUSD, 'number');
@@ -157,6 +157,8 @@ describe('computeParetoFrontier', () => {
           assert.ok('marginalAbatementCostUSDPerTonne' in p, 'has MAC field');
           assert.ok(p.abatementLabel, 'has abatementLabel');
           assert.equal(typeof p.isCoBenefit, 'boolean');
+          assert.ok('duplicateOfId' in p, 'has duplicateOfId field');
+          assert.ok(Array.isArray(p.unplacedApplianceIds), 'has unplacedApplianceIds array');
         }
       });
 
@@ -332,21 +334,22 @@ describe('MAC edge cases (synthetic)', () => {
 
 // ---------------------------------------------------------------------------
 // Carbon monotonicity: higher lambda should not increase carbon
-// (weak monotonicity: carbon at lambda=1 <= carbon at lambda=0 + tolerance)
+// (weak monotonicity: carbon at the highest grid weight <= carbon at lambda=0)
 // ---------------------------------------------------------------------------
 describe('carbon weight monotonicity', () => {
   for (const presetId of PRESET_ORDER) {
-    test(`${presetId}: carbon at lambda=1.0 <= carbon at lambda=0.0 (within tolerance)`, () => {
+    test(`${presetId}: carbon at lambda=2.5 <= carbon at lambda=0.0 (within tolerance)`, () => {
       const ds = buildDataset(presetId, { lambda: 0 });
       const result = computeParetoFrontier(ds);
       const billFirst = result.points[0];
       const carbonFirst = result.points[4];
-      // The optimizer at lambda=1 fully internalizes carbon cost. While the
+      // The optimizer at lambda=2.5 heavily internalizes carbon cost. While the
       // greedy algorithm does not guarantee strict monotonicity, carbon at
-      // lambda=1 should not exceed carbon at lambda=0 by any meaningful amount.
+      // the highest grid weight should not exceed carbon at lambda=0 by any
+      // meaningful amount.
       assert.ok(
         carbonFirst.carbonKG <= billFirst.carbonKG + 0.01,
-        `carbon@1.0 (${carbonFirst.carbonKG.toFixed(4)}) <= carbon@0.0 (${billFirst.carbonKG.toFixed(4)}) + 0.01`
+        `carbon@2.5 (${carbonFirst.carbonKG.toFixed(4)}) <= carbon@0.0 (${billFirst.carbonKG.toFixed(4)}) + 0.01`
       );
     });
   }
@@ -370,13 +373,17 @@ describe('formatting helpers', () => {
     for (const row of rows) {
       assert.ok(row.id, 'has id');
       assert.ok(row.label, 'has label');
-      assert.ok(row.pctLabel, 'has pctLabel');
+      assert.ok(row.lambdaLabel, 'has lambdaLabel');
       assert.ok(row.billLabel.startsWith('$'), 'billLabel starts with $');
       assert.ok(row.carbonLabel.endsWith('kg'), 'carbonLabel ends with kg');
       assert.ok(row.billSavingsLabel.startsWith('$'), 'billSavingsLabel starts with $');
       assert.ok(row.carbonSavingsLabel.endsWith('kg'), 'carbonSavingsLabel ends with kg');
       assert.ok(row.macLabel.length > 0, 'has macLabel');
       assert.equal(typeof row.isCoBenefit, 'boolean');
+      assert.ok('duplicateOfId' in row, 'has duplicateOfId');
+      assert.ok(typeof row.scheduleNote === 'string' && row.scheduleNote.length > 0, 'has scheduleNote');
+      assert.ok(Array.isArray(row.unplacedApplianceIds), 'has unplacedApplianceIds');
+      assert.equal(typeof row.unplacedLabel, 'string');
     }
   });
 
@@ -395,15 +402,153 @@ describe('formatting helpers', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v12 contract: pareto.js precached
+// Crossover-spanning grid: distinct outcomes and honest disclosure (v10)
 // ---------------------------------------------------------------------------
-describe('sw.js v12 pareto contract', () => {
+// The v9 grid (0, 0.25, 0.5, 0.75, 1.0) produced byte-identical schedules at
+// 0, 0.25, and 0.5 on Winter Peak Weekday (only 2 distinct chart points out
+// of 5). The v10 grid spans the schedule crossover thresholds found by a fine
+// engine sweep, so every preset shows the maximum number of distinct
+// bill/carbon outcomes the deterministic optimizer produces over the whole
+// lambda range, and every overlap or unscheduled appliance is disclosed.
+describe('crossover-spanning grid (v10)', () => {
+  // Full-row signature of a direct optimize() call, matching the signature
+  // pareto.js uses internally for duplicate detection.
+  function rowSignature(result) {
+    return JSON.stringify(
+      result.rows.map((r) => [
+        r.gridImportKW,
+        r.gridExportKW,
+        r.batteryChargeKW,
+        r.batteryDischargeKW,
+        r.evKW,
+        r.dishwasherKW,
+        r.laundryKW,
+        r.poolPumpKW,
+        r.waterHeaterKW,
+      ])
+    );
+  }
+
+  for (const presetId of PRESET_ORDER) {
+    describe(`preset: ${presetId}`, () => {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      const result = computeParetoFrontier(ds);
+
+      test('at least 3 distinct bill/carbon outcomes across the 5 weights', () => {
+        const distinct = new Set(
+          result.points.map((p) => p.billUSD.toFixed(4) + '/' + p.carbonKG.toFixed(4))
+        );
+        assert.ok(
+          distinct.size >= 3,
+          `expected >= 3 distinct outcomes, got ${distinct.size}`
+        );
+      });
+
+      test('duplicateOfId exactly matches byte-identical row signatures', () => {
+        // Recompute every point directly and group by full-row signature.
+        const groups = new Map(); // signature -> [point ids in grid order]
+        for (const w of PARETO_WEIGHTS) {
+          const direct = optimize(buildParetoDataset(ds, w.lambda));
+          const sig = rowSignature(direct);
+          if (!groups.has(sig)) groups.set(sig, []);
+          groups.get(sig).push(w.id);
+        }
+        for (const ids of groups.values()) {
+          for (let i = 0; i < ids.length; i++) {
+            const point = result.points.find((p) => p.id === ids[i]);
+            if (i === 0) {
+              assert.equal(point.duplicateOfId, null, `${ids[i]}: first of its schedule group is not a duplicate`);
+            } else {
+              assert.equal(
+                point.duplicateOfId,
+                ids[0],
+                `${ids[i]}: byte-identical to ${ids[0]} must be marked duplicateOfId=${ids[0]}`
+              );
+            }
+          }
+        }
+        // And no point may be marked duplicate when its schedule is unique.
+        for (const p of result.points) {
+          if (p.duplicateOfId) {
+            const direct = optimize(buildParetoDataset(ds, p.lambda));
+            const ref = result.points.find((q) => q.id === p.duplicateOfId);
+            const refDirect = optimize(buildParetoDataset(ds, ref.lambda));
+            assert.equal(rowSignature(direct), rowSignature(refDirect), `${p.id} duplicate claim verified`);
+          }
+        }
+      });
+
+      test('unscheduled block appliances are disclosed, never silent', () => {
+        for (const p of result.points) {
+          assert.ok(Array.isArray(p.unplacedApplianceIds));
+          assert.ok(Array.isArray(p.unplacedApplianceNames));
+          assert.equal(p.unplacedApplianceIds.length, p.unplacedApplianceNames.length);
+        }
+        // Cross-check against the raw optimizer at every grid weight.
+        for (const w of PARETO_WEIGHTS) {
+          const direct = optimize(buildParetoDataset(ds, w.lambda));
+          const point = result.points.find((p) => p.lambda === w.lambda);
+          const directDropped = ds.appliances
+            .filter((a) => a.type === 'block' && direct.placements[a.id].every((v) => v <= 1e-6))
+            .map((a) => a.id);
+          assert.deepEqual(
+            [...point.unplacedApplianceIds].sort(),
+            [...directDropped].sort(),
+            `lambda=${w.lambda}: disclosed unplaced appliances match the raw optimizer`
+          );
+        }
+      });
+
+      test('summary rows carry the disclosure fields', () => {
+        const rows = buildParetoSummaryRows(result);
+        for (const row of rows) {
+          const point = result.points.find((p) => p.id === row.id);
+          assert.equal(row.duplicateOfId, point.duplicateOfId);
+          if (point.duplicateOfId) {
+            assert.ok(row.scheduleNote.startsWith('Same schedule as '), 'duplicate note present');
+          } else {
+            assert.equal(row.scheduleNote, 'Distinct schedule');
+          }
+          if (point.unplacedApplianceIds.length > 0) {
+            assert.ok(row.unplacedLabel.includes('unscheduled'), 'unplaced label present');
+          } else {
+            assert.equal(row.unplacedLabel, '');
+          }
+        }
+      });
+    });
+  }
+
+  test('winter_weekday: carbon-leaning weight crosses the window crossover (co-benefit)', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const result = computeParetoFrontier(ds);
+    const billFirst = result.points[0];
+    const carbonLeaning = result.points.find((p) => p.id === 'carbon_leaning');
+    assert.ok(carbonLeaning.billUSD < billFirst.billUSD - 1e-9, 'carbon-leaning bill below bill-first');
+    assert.ok(carbonLeaning.carbonKG < billFirst.carbonKG - 1e-9, 'carbon-leaning carbon below bill-first');
+    assert.equal(carbonLeaning.isCoBenefit, true);
+    // The v9 degenerate pattern (0, 0.25, 0.5 all identical) must not
+    // reproduce at the new balanced weight: 0.60 differs from 0.70.
+    const balanced = result.points.find((p) => p.id === 'balanced');
+    assert.ok(
+      Math.abs(balanced.billUSD - carbonLeaning.billUSD) > 1e-9 ||
+        Math.abs(balanced.carbonKG - carbonLeaning.carbonKG) > 1e-9,
+      'balanced (0.60) and carbon-leaning (0.70) are distinct outcomes on winter'
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SW v13 contract: pareto.js precached
+// ---------------------------------------------------------------------------
+describe('sw.js v13 pareto contract', () => {
   test('pareto.js is in STATIC_ASSETS', () => {
     assert.ok(SW_SRC.includes("'./src/engine/pareto.js'"), 'pareto.js pre-cached');
   });
 
-  test('cache name is wattwindow-v12-static', () => {
-    assert.ok(SW_CODE.includes("'v12-static'"), 'cache suffix is v12-static');
+  test('cache name is wattwindow-v13-static', () => {
+    assert.ok(SW_CODE.includes("'v13-static'"), 'cache suffix is v13-static');
+    assert.ok(!SW_CODE.includes('v12-static'), 'old v12 cache name fully removed');
     assert.ok(!SW_CODE.includes('v11-static'), 'old v11 cache name fully removed');
     assert.ok(!SW_CODE.includes('v10-static'), 'old v10 cache name fully removed');
   });

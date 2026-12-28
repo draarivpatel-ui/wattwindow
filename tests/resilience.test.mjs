@@ -4,7 +4,7 @@
 // shifted strategies with calling the core engine directly, reserve solver
 // battery behavior (holds during non-event, discharges at max during event),
 // grid cap enforcement with unserved load tracking, delta math, determinism,
-// zero NaN/undefined/Infinity, formatting helpers, SW v12 contract
+// zero NaN/undefined/Infinity, formatting helpers, SW v13 contract
 // (resilience.js precached), UI hygiene (zero innerHTML in resilience render,
 // 44px scenario buttons, theme-safe SVG tokens), R3 delta color specificity
 // regression, R4 unserved cell color specificity + WCAG AA contrast
@@ -821,15 +821,16 @@ describe('R4 regression: unserved cell color specificity and contrast', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v12 contract: resilience.js precached
+// SW v13 contract: resilience.js precached
 // ---------------------------------------------------------------------------
-describe('sw.js v12 resilience contract', () => {
+describe('sw.js v13 resilience contract', () => {
   test('resilience.js is in STATIC_ASSETS', () => {
     assert.ok(SW_SRC.includes("'./src/engine/resilience.js'"), 'resilience.js pre-cached');
   });
 
-  test('cache name is wattwindow-v12-static', () => {
-    assert.ok(SW_CODE.includes("'v12-static'"), 'cache suffix is v12-static');
+  test('cache name is wattwindow-v13-static', () => {
+    assert.ok(SW_CODE.includes("'v13-static'"), 'cache suffix is v13-static');
+    assert.ok(!SW_CODE.includes('v12-static'), 'old v12 cache name fully removed');
     assert.ok(!SW_CODE.includes('v11-static'), 'old v11 cache name fully removed');
     assert.ok(!SW_CODE.includes('v10-static'), 'old v10 cache name fully removed');
     assert.ok(!SW_CODE.includes('v9-static'), 'old v9 cache name fully removed');

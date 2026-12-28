@@ -990,6 +990,21 @@ body {
   margin-bottom: 16px;
   line-height: 1.5;
 }
+.sensitivity-weight-note {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  margin-bottom: 16px;
+  line-height: 1.5;
+}
+.sensitivity-weight-note.sensitivity-weight-fallback {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
 .sensitivity-level-buttons {
   display: flex;
   gap: 8px;

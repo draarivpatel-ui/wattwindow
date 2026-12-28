@@ -22,6 +22,7 @@ import {
 import { buildShiftCardModel, findRunWindows } from '../print-card.js';
 import { buildDataset, PRESETS, PRESET_ORDER } from '../src/engine/presets.js';
 import { optimize, evaluateBaseline } from '../src/engine/optimizer.js';
+import { computeParetoFrontier } from '../src/engine/pareto.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -29,14 +30,16 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // SHA-256 pinned hashes of src/ and LICENSE.
 // Core engine files (constraints, export, ml-forecast, optimizer, presets,
 // verdict) and LICENSE are pinned (zero diff required).
-// app.js is pinned to its v9 hash (intentionally modified for the storage
+// app.js is pinned to its v10 hash (intentionally modified for the storage
 // attribution comparator UI, the Pareto frontier explorer, the grid-event
-// resilience simulator, the forecast uncertainty sensitivity panel, and the
-// R2 negative-delta display fixes).
+// resilience simulator, the forecast uncertainty sensitivity panel, the R2
+// negative-delta display fixes, the v10 preset-switch placements reset, the
+// disclosed balanced-weight sensitivity evaluation, and the crossover-
+// spanning Pareto grid rendering).
 // ---------------------------------------------------------------------------
 
 const PINNED_HASHES = {
-  'src/app.js': 'c541d1ada802006355875386cde16f46a2b876eeec269929d1da361e08bc46f9',
+  'src/app.js': 'b5fe7afca71a7a8e04a97458f247d1c10792fa62118e64c2e53f249c89f7dd75',
   'src/engine/constraints.js': '499514aff5fac0245a61fad86387141a7d1c8456830b0ffb0f10e6ad91492da6',
   'src/engine/export.js': 'aabf21c6044933fc03ec250a3be6a5af47b317baf0842c69279a6e9fe8fe8fc5',
   'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
@@ -73,7 +76,7 @@ describe('plan hash encode/decode round-trip', () => {
   for (const presetId of PRESET_ORDER) {
     for (const peak of [0.10, 0.32, 0.50]) {
       for (const offpeak of [0.04, 0.08, 0.20]) {
-        for (const lambda of [0, 0.5, 1]) {
+        for (const lambda of [0, 0.5, 1, 2.5]) {
           for (const source of ['oracle', 'ml']) {
             testStates.push({ presetId, peakPrice: peak, offpeakPrice: offpeak, lambda, scheduleSource: source });
           }
@@ -109,7 +112,7 @@ describe('plan hash encode/decode round-trip', () => {
     assert.ok(decoded);
     assert.equal(decoded.peakPrice, 0.50, 'peak clamped to max');
     assert.equal(decoded.offpeakPrice, 0.04, 'offpeak clamped to min');
-    assert.equal(decoded.lambda, 1, 'lambda clamped to max');
+    assert.equal(decoded.lambda, 2.5, 'lambda clamped to max');
   });
 
   test('encode falls back to defaults for invalid input', () => {
@@ -266,7 +269,7 @@ describe('hostile hash rejection', () => {
     const result = decodePlanHash('p:winter_weekday&k:99999&o:0.08&l:99999&s:oracle');
     assert.ok(result, 'finite large numbers are accepted and clamped');
     assert.equal(result.peakPrice, 0.50, 'peak clamped to max');
-    assert.equal(result.lambda, 1, 'lambda clamped to max');
+    assert.equal(result.lambda, 2.5, 'lambda clamped to max');
   });
 
   test('negative numbers are clamped to minimum', () => {
@@ -384,6 +387,28 @@ describe('print shift card model', () => {
       assert.ok(!json.includes('NaN'), `${presetId}: no NaN values`);
       assert.ok(!json.includes('undefined'), `${presetId}: no undefined values`);
       assert.ok(!json.includes('Infinity'), `${presetId}: no Infinity values`);
+    }
+  });
+
+  test('print card pareto rows use lambdaLabel and never print undefined (v10 regression)', () => {
+    // The v10 rename of pctLabel to lambdaLabel briefly left print-card.js
+    // reading the removed field, which would have printed "undefined" on the
+    // printable shift card. Build the model WITH a pareto result and verify.
+    for (const presetId of PRESET_ORDER) {
+      const dataset = buildDataset(presetId, { lambda: 0 });
+      const baseline = evaluateBaseline(dataset);
+      const optimized = optimize(dataset);
+      const paretoResult = computeParetoFrontier(dataset);
+      const model = buildShiftCardModel(dataset, baseline, optimized, null, paretoResult);
+      assert.ok(model.pareto, `${presetId}: pareto model present`);
+      assert.equal(model.pareto.rows.length, 5, `${presetId}: 5 pareto rows`);
+      for (const row of model.pareto.rows) {
+        assert.ok(!row.label.includes('undefined'), `${presetId}: label has no undefined: ${row.label}`);
+        assert.ok(/\(\d+\.\d{2}\)$/.test(row.label), `${presetId}: label ends with lambda value: ${row.label}`);
+        assert.ok(!row.macLabel.includes('undefined'), `${presetId}: macLabel has no undefined`);
+      }
+      const json = JSON.stringify(model);
+      assert.ok(!json.includes('undefined'), `${presetId}: no undefined anywhere in model`);
     }
   });
 });

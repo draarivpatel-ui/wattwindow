@@ -11,7 +11,7 @@ import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './
 import { computeStorageAttribution, buildAttributionCards } from './src/engine/attribution.js';
 import { computeParetoFrontier, buildParetoSummaryRows } from './src/engine/pareto.js';
 import { computeResilienceComparison, buildResiliencePrintLine, DEFAULT_RESILIENCE_SCENARIO } from './src/engine/resilience.js';
-import { computeSensitivitySweep, buildSensitivityPrintLine } from './src/engine/sensitivity.js';
+import { computeDisclosedSensitivitySweep, buildSensitivityPrintLine } from './src/engine/sensitivity.js';
 
 // Peak window: 16:00-21:00 (hours 16, 17, 18, 19, 20). Matches the app's
 // peak-zone shading and telemetry definitions.
@@ -135,10 +135,10 @@ export function buildShiftCardModel(dataset, baselineResult, optimizedResult, at
     const rows = buildParetoSummaryRows(paretoResult);
     model.pareto = {
       rows: rows.map((r) => ({
-        label: `${r.label} (${r.pctLabel})`,
+        label: `${r.label} (${r.lambdaLabel})`,
         billLabel: r.billLabel,
         carbonLabel: r.carbonLabel,
-        macLabel: r.macLabel,
+        macLabel: r.unplacedLabel ? r.macLabel + ' (' + r.unplacedLabel + ')' : r.macLabel,
       })),
     };
   }
@@ -227,7 +227,7 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       attributionResult: computeStorageAttribution(dataset),
       paretoResult: computeParetoFrontier(dataset),
       resilienceResult: computeResilienceComparison(dataset, DEFAULT_RESILIENCE_SCENARIO),
-      sensitivityResult: computeSensitivitySweep(dataset, mlForecast),
+      sensitivityResult: computeDisclosedSensitivitySweep(dataset, mlForecast),
     };
   }
 

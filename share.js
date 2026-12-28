@@ -24,7 +24,7 @@ const PEAK_MAX = 0.50;
 const OFFPEAK_MIN = 0.04;
 const OFFPEAK_MAX = 0.20;
 const LAMBDA_MIN = 0;
-const LAMBDA_MAX = 1;
+const LAMBDA_MAX = 2.5;
 
 // Keys that must never be accepted, even if they look like valid identifiers.
 // Defense in depth against prototype pollution via crafted hashes.
