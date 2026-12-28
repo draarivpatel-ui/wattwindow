@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 
 import { buildDataset, PRESET_ORDER } from '../src/engine/presets.js';
 import { computeStorageAttribution } from '../src/engine/attribution.js';
+import { compare } from '../src/engine/optimizer.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const README = readFileSync(join(ROOT, 'README.md'), 'utf8');
@@ -133,5 +134,65 @@ describe('no stale shifting-share figures in runtime copy', () => {
         );
       }
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Live engine computation of the carbon-reduction range (Finding 1 regression)
+// ---------------------------------------------------------------------------
+// carbonReductionPct = (baselineCarbonKG - optimizedCarbonKG) / baselineCarbonKG * 100,
+// measured at the default bill-first weight (lambda = 0) that the DEVPOST
+// results table quotes. The v10.1 DEVPOST claimed "24-44%"; the engine-verified
+// range is 23.8-43.6% (EV Road-Trip floor 23.84%, Summer ceiling 43.56%), so the
+// documented floor/ceiling must match the live engine across all 4 presets.
+function engineCarbonReductions() {
+  const out = {};
+  for (const presetId of PRESET_ORDER) {
+    const ds = buildDataset(presetId, { lambda: 0 });
+    const { baseline, optimized } = compare(ds);
+    const b = baseline.telemetry.carbonKG;
+    const o = optimized.telemetry.carbonKG;
+    out[presetId] = ((b - o) / b) * 100;
+  }
+  return out;
+}
+
+const reductions = engineCarbonReductions();
+const reductionValues = Object.values(reductions);
+const minReduction = Math.min(...reductionValues);
+const maxReduction = Math.max(...reductionValues);
+
+describe('engine-computed carbon reduction', () => {
+  test('all four presets compute a finite positive reduction', () => {
+    for (const presetId of PRESET_ORDER) {
+      assert.ok(Number.isFinite(reductions[presetId]), `${presetId} reduction finite`);
+      assert.ok(reductions[presetId] > 0 && reductions[presetId] < 100, `${presetId} reduction in (0,100)`);
+    }
+  });
+
+  test('engine-verified range is 23.8-43.6 percent (1 decimal)', () => {
+    // Pinned regression values from the independent recompute:
+    // Winter 29.1%, Summer 43.6%, EV Road-Trip 23.8%, Cloudy 27.3%.
+    assert.equal(minReduction.toFixed(1), '23.8');
+    assert.equal(maxReduction.toFixed(1), '43.6');
+    assert.equal(reductions.winter_weekday.toFixed(1), '29.1');
+    assert.equal(reductions.summer_heatwave.toFixed(1), '43.6');
+    assert.equal(reductions.ev_road_trip.toFixed(1), '23.8');
+    assert.equal(reductions.cloudy_low_solar.toFixed(1), '27.3');
+  });
+});
+
+describe('DEVPOST carbon-reduction copy matches the live engine', () => {
+  test('DEVPOST quotes the exact engine-verified range', () => {
+    const rangeStr = `${minReduction.toFixed(1)}-${maxReduction.toFixed(1)}%`;
+    assert.ok(
+      DEVPOST.includes(rangeStr),
+      `DEVPOST must contain the engine-verified carbon range ${rangeStr}`
+    );
+  });
+
+  test('DEVPOST no longer contains the overstated 24-44% claim', () => {
+    assert.ok(!DEVPOST.includes('24-44'), 'DEVPOST must not contain 24-44');
+    assert.ok(!DEVPOST.includes('24\u201344'), 'DEVPOST must not contain 24-44 (en dash)');
   });
 });

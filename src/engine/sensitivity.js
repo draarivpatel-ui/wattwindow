@@ -280,9 +280,11 @@ export function computeDisclosedSensitivitySweep(actualDataset, mlForecast) {
 // CSV formula injection neutralization: any cell whose first character is
 // =, +, -, @, tab, CR, or LF is prefixed with a single quote so spreadsheet
 // applications treat it as text, not a formula. This follows the OWASP CSV
-// Injection prevention cheatsheet (all 7 trigger characters). All numeric
-// cells are formatted to fixed decimals and cannot begin with a formula
-// trigger character.
+// Injection prevention cheatsheet (all 7 trigger characters). Only the
+// free-text label column is passed through sanitizeCSVCell; every numeric
+// cell is emitted as a fixed-decimal number literal via toFixed, so a
+// negative delta that begins with "-" is a valid negative number, not a
+// formula-injection vector.
 
 export function sanitizeCSVCell(value) {
   const s = String(value);

@@ -60,8 +60,8 @@ export function buildBaselinePlacements(dataset) {
 // Strategy (deterministic greedy):
 //   1. Solar first serves load. Excess solar charges battery, then exports.
 //   2. Battery discharges during high-price hours to offset import.
-//   3. Battery charges from grid during lowest-price hours (if lambda low).
-//   4. Grid import makes up any shortfall; export only from solar/battery.
+//   3. Grid import makes up any shortfall; export only from solar/battery.
+// Battery charging is excess-solar-only; there is no grid-charging code path.
 // ---------------------------------------------------------------------------
 export function solveFlows(placements, dataset) {
   const bat = dataset.battery;

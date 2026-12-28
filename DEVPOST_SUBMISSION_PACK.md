@@ -41,7 +41,7 @@ Measured across all 4 scenario presets (see README for full verified numbers tab
 | Cloudy Low-Solar Day | $14.21 | $5.32 | 63% | 32.08 kg | 23.31 kg | +$0.00/day |
 
 - **Bill reduction**: 57-76% across all 4 presets; the optimizer strictly beats the baseline on cost everywhere
-- **Carbon reduction**: 24-44% reduction in grid carbon across all presets
+- **Carbon reduction**: 23.8-43.6% reduction in grid carbon across all presets
 - **Peak import reduction**: optimized peak import drops to 0.00 kW (from 13.10 kW baseline) on all presets
 - **On-peak energy shifted**: 28-35 kWh moved off the 16:00-21:00 peak window on every preset (headline before/after metric)
 - **Solar self-consumption**: optimized self-consumption ranges 48.0%-100.0% across presets (baseline range 49.5%-100.0%). Maintained or improved on 3 of 4 presets (Winter 77.4%→77.4%, EV Road-Trip 83.7%→89.6%, Cloudy 100.0%→100.0%), with a minor 1.5 percentage-point trade-off on Summer Heatwave Peak (49.5% baseline → 48.0% optimized) where the daily bill drops 76%
@@ -82,7 +82,7 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 - **Static check script** (51 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
 - **Performance**: optimizer runs in under 50 ms for the full 24-hour horizon.
 - **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels, keyboard-operable schedule grid with live screen-reader announcements.
-- **Offline-first PWA**: scoped service worker (`wattwindow-v14-static` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
+- **Offline-first PWA**: scoped service worker (`wattwindow-v15-static` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
 - **Zero-backend sharing**: "Copy Plan Link" encodes the full household plan into a validated URL hash. No server, no account, no database. The link itself is the state.
 - **Printable shift card**: one click renders an ink-friendly refrigerator card with tonight's optimized appliance windows, exact dollar and CO2 savings, and peak hours to skip. In v10.1 the 1-page claim is enforced by CSS (`@page size: auto`, `break-inside: avoid` on every section, tightened metrics) and verified by an automated Chromium CDP print-to-PDF check (`scripts/print-verify.mjs`): `pdfinfo` reports `Pages: 1` for both US Letter and A4 across all 4 presets in both light and dark themes, with 0 console errors and 0px horizontal overflow at 320x700, 390x844, and 1280x800.
 
@@ -92,7 +92,7 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 index.html              Single-page app, semantic HTML
 styles.css              Light + dark themes, zero external fonts, @media print card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (v14-static cache)
+sw.js                   Scoped service worker (v15-static cache)
 share.js                Shareable plan link (#home= hash) + Copy button
 print-card.js           Printable refrigerator shift card (incl. attribution + pareto + resilience + sensitivity summary)
 .nojekyll               GitHub Pages ES module support
