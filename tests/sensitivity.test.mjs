@@ -30,6 +30,7 @@ import {
   computeSensitivitySweep,
   sensitivityToCSV,
   SENSITIVITY_CSV_HEADER,
+  sanitizeCSVCell,
   buildSensitivitySummaryRows,
   buildSensitivityPrintLine,
   buildSensitivityViolationSummary,
@@ -409,6 +410,42 @@ describe('OWASP CSV formula neutralization', () => {
       assert.equal(line.split(',').length, 13, `row has 13 columns: ${line}`);
     }
   });
+
+  test('sanitizeCSVCell neutralizes tab-prefixed cells', () => {
+    assert.equal(sanitizeCSVCell('\t=cmd'), "'\t=cmd");
+    assert.equal(sanitizeCSVCell('\t+cmd'), "'\t+cmd");
+    assert.equal(sanitizeCSVCell('\t-cmd'), "'\t-cmd");
+    assert.equal(sanitizeCSVCell('\t@cmd'), "'\t@cmd");
+  });
+
+  test('sanitizeCSVCell neutralizes CR-prefixed cells', () => {
+    assert.equal(sanitizeCSVCell('\r=cmd'), "'\r=cmd");
+    assert.equal(sanitizeCSVCell('\r+cmd'), "'\r+cmd");
+    assert.equal(sanitizeCSVCell('\r-cmd'), "'\r-cmd");
+    assert.equal(sanitizeCSVCell('\r@cmd'), "'\r@cmd");
+  });
+
+  test('sanitizeCSVCell neutralizes LF-prefixed cells', () => {
+    assert.equal(sanitizeCSVCell('\n=cmd'), "'\n=cmd");
+    assert.equal(sanitizeCSVCell('\n+cmd'), "'\n+cmd");
+    assert.equal(sanitizeCSVCell('\n-cmd'), "'\n-cmd");
+    assert.equal(sanitizeCSVCell('\n@cmd'), "'\n@cmd");
+  });
+
+  test('sanitizeCSVCell neutralizes all 7 OWASP trigger characters', () => {
+    for (const trigger of ['=', '+', '-', '@', '\t', '\r', '\n']) {
+      const result = sanitizeCSVCell(trigger + 'SUM(A1:A10)');
+      assert.ok(result.startsWith("'"), `trigger ${JSON.stringify(trigger)} is neutralized`);
+    }
+  });
+
+  test('sanitizeCSVCell leaves safe cells unchanged', () => {
+    assert.equal(sanitizeCSVCell('hello'), 'hello');
+    assert.equal(sanitizeCSVCell('123.45'), '123.45');
+    assert.equal(sanitizeCSVCell('base'), 'base');
+    assert.equal(sanitizeCSVCell(''), '');
+    assert.equal(sanitizeCSVCell('  spaced'), '  spaced');
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -590,15 +627,15 @@ describe('core engine zero-diff (presets, constraints, optimizer, ml-forecast, e
 // ---------------------------------------------------------------------------
 // UI hygiene: sensitivity render function
 // ---------------------------------------------------------------------------
-describe('sensitivity UI hygiene', () => {
-  function extractRenderFn(src, fnName, nextMarker) {
-    const start = src.indexOf('function ' + fnName);
-    assert.ok(start >= 0, `${fnName} exists in app.js`);
-    const end = src.indexOf(nextMarker, start);
-    assert.ok(end > start, `${nextMarker} found after ${fnName}`);
-    return src.slice(start, end);
-  }
+function extractRenderFn(src, fnName, nextMarker) {
+  const start = src.indexOf('function ' + fnName);
+  assert.ok(start >= 0, `${fnName} exists in app.js`);
+  const end = src.indexOf(nextMarker, start);
+  assert.ok(end > start, `${nextMarker} found after ${fnName}`);
+  return src.slice(start, end);
+}
 
+describe('sensitivity UI hygiene', () => {
   test('renderSensitivityPanel uses zero innerHTML with dynamic data', () => {
     const block = extractRenderFn(APP_SRC, 'renderSensitivityPanel', '// ML Metrics Panel');
     const assignments = block.match(/innerHTML\s*=\s*[^;]+;/g) || [];
@@ -704,6 +741,91 @@ describe('sensitivity UI hygiene', () => {
   test('app.js imports sensitivity module', () => {
     assert.ok(APP_SRC.includes('sensitivity.js'), 'app.js imports sensitivity module');
     assert.ok(APP_SRC.includes('computeSensitivitySweep'), 'app.js uses computeSensitivitySweep');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Carbon axis text contrast (WCAG AA >= 4.5:1 in both themes)
+// ---------------------------------------------------------------------------
+
+function hexToRgb(hex) {
+  const h = hex.replace('#', '');
+  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+}
+
+function channelLuminance(c) {
+  const s = c / 255;
+  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+function relLuminance(hex) {
+  const [r, g, b] = hexToRgb(hex);
+  return 0.2126 * channelLuminance(r) + 0.7152 * channelLuminance(g) + 0.0722 * channelLuminance(b);
+}
+
+function contrastRatio(hex1, hex2) {
+  const l1 = relLuminance(hex1);
+  const l2 = relLuminance(hex2);
+  const hi = Math.max(l1, l2);
+  const lo = Math.min(l1, l2);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+function extractVar(block, name) {
+  const m = block.match(new RegExp('--' + name + ':\\s*(#[0-9a-fA-F]{6})\\s*;'));
+  return m ? m[1] : null;
+}
+
+const rootBlock = CSS.match(/:root\s*\{([^}]+)\}/)[1];
+const darkBlock = CSS.match(/\[data-theme='dark'\]\s*\{([^}]+)\}/)[1];
+
+describe('carbon axis text contrast (WCAG AA >= 4.5:1)', () => {
+  test('--carbon-text token exists in both themes', () => {
+    assert.ok(extractVar(rootBlock, 'carbon-text'), 'light --carbon-text defined');
+    assert.ok(extractVar(darkBlock, 'carbon-text'), 'dark --carbon-text defined');
+  });
+
+  test('light --carbon-text >= 4.5:1 on all light backgrounds', () => {
+    const fg = extractVar(rootBlock, 'carbon-text');
+    for (const bgName of ['bg', 'bg-elevated', 'bg-sunken']) {
+      const bg = extractVar(rootBlock, bgName);
+      const ratio = contrastRatio(fg, bg);
+      assert.ok(ratio >= 4.5, `light carbon-text on ${bgName}: ${ratio.toFixed(2)}:1 >= 4.5:1`);
+    }
+  });
+
+  test('dark --carbon-text >= 4.5:1 on all dark backgrounds', () => {
+    const fg = extractVar(darkBlock, 'carbon-text');
+    for (const bgName of ['bg', 'bg-elevated', 'bg-sunken']) {
+      const bg = extractVar(darkBlock, bgName);
+      const ratio = contrastRatio(fg, bg);
+      assert.ok(ratio >= 4.5, `dark carbon-text on ${bgName}: ${ratio.toFixed(2)}:1 >= 4.5:1`);
+    }
+  });
+
+  test('app.js sensitivity chart carbon tick labels use var(--carbon-text)', () => {
+    const block = extractRenderFn(APP_SRC, 'renderSensitivityPanel', '// ML Metrics Panel');
+    // Tick labels (right axis) must use --carbon-text, not --carbon
+    const tickMatch = block.match(/fill:\s*'var\(--carbon-text\)'[\s\S]{0,80}?kg/);
+    assert.ok(tickMatch, 'carbon tick labels use var(--carbon-text)');
+  });
+
+  test('app.js sensitivity chart carbon axis title uses var(--carbon-text)', () => {
+    const block = extractRenderFn(APP_SRC, 'renderSensitivityPanel', '// ML Metrics Panel');
+    const axisMatch = block.match(/fill:\s*'var\(--carbon-text\)'[\s\S]{0,120}?Daily CO2/);
+    assert.ok(axisMatch, 'carbon axis title uses var(--carbon-text)');
+  });
+
+  test('app.js sensitivity chart has no text element using var(--carbon) as fill', () => {
+    const block = extractRenderFn(APP_SRC, 'renderSensitivityPanel', '// ML Metrics Panel');
+    // Find all svgEl('text', ...) calls and check none use var(--carbon) as fill
+    const textCalls = block.match(/svgEl\('text',[\s\S]{0,200}?\)\)/g) || [];
+    for (const call of textCalls) {
+      assert.ok(
+        !call.includes("fill: 'var(--carbon)'"),
+        `text element must not use var(--carbon) as fill: ${call.slice(0, 120)}`
+      );
+    }
   });
 });
 

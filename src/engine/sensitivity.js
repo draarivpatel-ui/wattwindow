@@ -144,14 +144,15 @@ export function computeSensitivitySweep(actualDataset, mlForecast) {
 // OWASP-safe CSV export
 // ---------------------------------------------------------------------------
 // CSV formula injection neutralization: any cell whose first character is
-// =, +, -, or @ is prefixed with a single quote so spreadsheet applications
-// treat it as text, not a formula. This follows the OWASP CSV Injection
-// prevention cheatsheet. All numeric cells are formatted to fixed decimals
-// and cannot begin with a formula trigger character.
+// =, +, -, @, tab, CR, or LF is prefixed with a single quote so spreadsheet
+// applications treat it as text, not a formula. This follows the OWASP CSV
+// Injection prevention cheatsheet (all 7 trigger characters). All numeric
+// cells are formatted to fixed decimals and cannot begin with a formula
+// trigger character.
 
-function sanitizeCSVCell(value) {
+export function sanitizeCSVCell(value) {
   const s = String(value);
-  if (/^[=+\-@]/.test(s)) return "'" + s;
+  if (/^[=+\-@\t\r\n]/.test(s)) return "'" + s;
   return s;
 }
 

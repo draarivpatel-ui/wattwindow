@@ -1942,7 +1942,7 @@ function renderSensitivityPanel() {
       y: ty + 3,
       'text-anchor': 'start',
       'font-size': '10',
-      fill: 'var(--carbon)',
+      fill: 'var(--carbon-text)',
     });
     label.textContent = tick.toFixed(1) + ' kg';
     svg.appendChild(label);
@@ -2054,7 +2054,7 @@ function renderSensitivityPanel() {
     y: padT + plotH / 2,
     'text-anchor': 'middle',
     'font-size': '10',
-    fill: 'var(--carbon)',
+    fill: 'var(--carbon-text)',
     transform: 'rotate(90 ' + (W - 10) + ' ' + (padT + plotH / 2) + ')',
   });
   carbonAxisLabel.textContent = 'Daily CO2 (kg)';

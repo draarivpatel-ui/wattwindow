@@ -23,6 +23,7 @@
   --solar: #f59e0b;
   --solar-forecast: #fbbf24;
   --carbon: #16a34a;
+  --carbon-text: #166534;
   --battery: #8b5cf6;
   --import: #ef4444;
   --export: #22c55e;
@@ -58,6 +59,7 @@
   --shadow-lg: 0 10px 25px rgba(0, 0, 0, 0.4);
   --verdict-good: #4ade80;
   --verdict-bad: #f87171;
+  --carbon-text: #4ade80;
 }
 
 * {
