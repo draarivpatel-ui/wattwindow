@@ -1891,7 +1891,16 @@ function renderSensitivityPanel() {
     weightNoteEl.classList.toggle('sensitivity-weight-fallback', result.evaluatedAtUserWeight === false);
   }
   if (disclosureEl) disclosureEl.textContent = disclosure;
-  if (violationEl) violationEl.textContent = buildSensitivityViolationSummary(result);
+  // P3-1 (v10.1): surface the base-unscheduled note prominently in the
+  // violation summary line so deltas vs base are transparently interpreted
+  // against a degraded reference when the base plan itself drops an appliance.
+  if (violationEl) {
+    const violationSummary = buildSensitivityViolationSummary(result);
+    violationEl.textContent = result.baseUnscheduledNote
+      ? result.baseUnscheduledNote + ' ' + violationSummary
+      : violationSummary;
+    violationEl.classList.toggle('sensitivity-base-degraded', !!result.baseUnscheduledNote);
+  }
 
   // -------------------------------------------------------------------------
   // Level quick-select buttons (44px minimum touch targets)

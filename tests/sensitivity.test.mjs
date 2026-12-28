@@ -5,7 +5,7 @@
 // the core engine directly (optimize on forecast, solveFlows on actuals),
 // delta math vs base, determinism (same input -> byte-identical output),
 // zero NaN/undefined/Infinity, OWASP CSV formula neutralization, formatting
-// helpers, print line builder, violation summary, SW v13 contract
+// helpers, print line builder, violation summary, SW v14 contract
 // (sensitivity.js precached), UI hygiene (zero innerHTML in sensitivity
 // render, 44px level buttons, theme-safe SVG tokens), and zero diff in core
 // engine files and LICENSE (SHA-256 pinned).
@@ -601,15 +601,16 @@ describe('buildSensitivityViolationSummary', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v13 contract: sensitivity.js precached
+// SW v14 contract: sensitivity.js precached
 // ---------------------------------------------------------------------------
-describe('sw.js v13 sensitivity contract', () => {
+describe('sw.js v14 sensitivity contract', () => {
   test('sensitivity.js is in STATIC_ASSETS', () => {
     assert.ok(SW_SRC.includes("'./src/engine/sensitivity.js'"), 'sensitivity.js pre-cached');
   });
 
-  test('cache name is wattwindow-v13-static', () => {
-    assert.ok(SW_CODE.includes("'v13-static'"), 'cache suffix is v13-static');
+  test('cache name is wattwindow-v14-static', () => {
+    assert.ok(SW_CODE.includes("'v14-static'"), 'cache suffix is v14-static');
+    assert.ok(!SW_CODE.includes('v13-static'), 'old v13 cache name fully removed');
     assert.ok(!SW_CODE.includes('v12-static'), 'old v12 cache name fully removed');
     assert.ok(!SW_CODE.includes('v11-static'), 'old v11 cache name fully removed');
     assert.ok(!SW_CODE.includes('v10-static'), 'old v10 cache name fully removed');
@@ -1051,5 +1052,128 @@ describe('evaluated weight disclosure (v10)', () => {
     const userResult = computeDisclosedSensitivitySweep(dsUser, fc);
     const userLine = buildSensitivityPrintLine(userResult);
     assert.ok(!userLine.includes('Evaluated at balanced carbon weight'), 'no suffix at user weight');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// P3-1 (v10.1): base forecast unscheduled-appliance disclosure
+// ---------------------------------------------------------------------------
+// When the reference "base" forecast level itself leaves a block appliance
+// unscheduled, every delta vs base is measured against an already-degraded
+// reference schedule. The sweep must surface an explicit baseUnscheduledNote
+// so the panel and print card never imply the base plan is clean.
+describe('P3-1 base unscheduled note (v10.1)', () => {
+  test('baseUnscheduledNote is null when the base level has no unplaced appliances', () => {
+    // Winter at lambda=0.6 evaluates at the user weight and the base level
+    // schedules all appliances cleanly.
+    const ds = buildDataset('winter_weekday', { lambda: 0.6 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeSensitivitySweep(ds, fc);
+    const base = result.points.find((p) => p.id === 'base');
+    if (base.unplacedApplianceIds.length === 0) {
+      assert.equal(result.baseUnscheduledNote, null, 'null when base is clean');
+    } else {
+      assert.ok(typeof result.baseUnscheduledNote === 'string', 'string when base is degraded');
+    }
+  });
+
+  test('baseUnscheduledNote is a non-empty string when the base level leaves an appliance unscheduled', () => {
+    // Summer Heatwave at the balanced fallback weight (lambda=0.55) leaves
+    // the pool pump unscheduled at the base level itself (P3-1 observation).
+    const ds = buildDataset('summer_heatwave', { lambda: 0 });
+    const fc = forecastForPreset('summer_heatwave');
+    const result = computeSensitivitySweep(ds, fc, { evaluationLambda: 0.55 });
+    const base = result.points.find((p) => p.id === 'base');
+    if (base.unplacedApplianceIds.length > 0) {
+      assert.ok(typeof result.baseUnscheduledNote === 'string', 'note is a string');
+      assert.ok(result.baseUnscheduledNote.length > 0, 'note is non-empty');
+      assert.ok(
+        result.baseUnscheduledNote.includes('base forecast plan itself leaves'),
+        'note explains the base plan is degraded'
+      );
+      assert.ok(
+        result.baseUnscheduledNote.includes('unscheduled'),
+        'note mentions unscheduled'
+      );
+      assert.ok(
+        result.baseUnscheduledNote.includes('degraded reference'),
+        'note says deltas are against a degraded reference'
+      );
+    }
+  });
+
+  test('baseUnscheduledNote is included in the disclosure string when present', () => {
+    const ds = buildDataset('summer_heatwave', { lambda: 0 });
+    const fc = forecastForPreset('summer_heatwave');
+    const result = computeSensitivitySweep(ds, fc, { evaluationLambda: 0.55 });
+    if (result.baseUnscheduledNote) {
+      assert.ok(
+        result.disclosure.includes(result.baseUnscheduledNote),
+        'disclosure includes the base unscheduled note'
+      );
+    }
+  });
+
+  test('print line includes the base unscheduled note when present', () => {
+    const ds = buildDataset('summer_heatwave', { lambda: 0 });
+    const fc = forecastForPreset('summer_heatwave');
+    const result = computeSensitivitySweep(ds, fc, { evaluationLambda: 0.55 });
+    const line = buildSensitivityPrintLine(result);
+    if (result.baseUnscheduledNote) {
+      assert.ok(
+        line.includes('base forecast plan itself leaves'),
+        'print line includes the base unscheduled note'
+      );
+    }
+    // The print line must never contain undefined or null.
+    assert.ok(!line.includes('undefined'), 'print line has no undefined');
+    assert.ok(!line.includes('null'), 'print line has no null');
+  });
+
+  test('print line has no base note when the base level is clean', () => {
+    // Use a preset/weight where the base level schedules everything.
+    const ds = buildDataset('winter_weekday', { lambda: 0.6 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeSensitivitySweep(ds, fc);
+    const base = result.points.find((p) => p.id === 'base');
+    if (base.unplacedApplianceIds.length === 0) {
+      assert.equal(result.baseUnscheduledNote, null);
+      const line = buildSensitivityPrintLine(result);
+      assert.ok(!line.includes('base forecast plan itself leaves'), 'no base note in print line');
+    }
+  });
+
+  test('baseUnscheduledNote has no em dash or en dash', () => {
+    for (const presetId of PRESET_ORDER) {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      const fc = forecastForPreset(presetId);
+      const result = computeDisclosedSensitivitySweep(ds, fc);
+      if (result.baseUnscheduledNote) {
+        assert.ok(!result.baseUnscheduledNote.includes('\u2014'), `${presetId}: no em dash`);
+        assert.ok(!result.baseUnscheduledNote.includes('\u2013'), `${presetId}: no en dash`);
+      }
+      const line = buildSensitivityPrintLine(result);
+      assert.ok(!line.includes('\u2014'), `${presetId}: print line no em dash`);
+      assert.ok(!line.includes('\u2013'), `${presetId}: print line no en dash`);
+    }
+  });
+
+  test('app.js surfaces baseUnscheduledNote in the violation summary element', () => {
+    const block = extractRenderFn(APP_SRC, 'renderSensitivityPanel', '// ML Metrics Panel');
+    assert.ok(
+      block.includes('baseUnscheduledNote'),
+      'renderSensitivityPanel references baseUnscheduledNote'
+    );
+    assert.ok(
+      block.includes('sensitivity-base-degraded'),
+      'renderSensitivityPanel toggles sensitivity-base-degraded class'
+    );
+  });
+
+  test('styles.css has the sensitivity-base-degraded rule', () => {
+    assert.ok(
+      CSS.includes('.sensitivity-base-degraded'),
+      'styles.css defines .sensitivity-base-degraded'
+    );
   });
 });

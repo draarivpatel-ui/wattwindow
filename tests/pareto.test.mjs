@@ -3,7 +3,7 @@
 // calling the optimizer directly at each carbon weight, marginal abatement
 // cost math (including zero-delta and co-benefit edge cases), baseline
 // accuracy, determinism, zero NaN/undefined, formatting helpers, summary
-// row models, SW v13 contract (pareto.js precached), and zero diff in core
+// row models, SW v14 contract (pareto.js precached), and zero diff in core
 // engine files and LICENSE (SHA-256 pinned).
 
 import { test, describe } from 'node:test';
@@ -539,15 +539,16 @@ describe('crossover-spanning grid (v10)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v13 contract: pareto.js precached
+// SW v14 contract: pareto.js precached
 // ---------------------------------------------------------------------------
-describe('sw.js v13 pareto contract', () => {
+describe('sw.js v14 pareto contract', () => {
   test('pareto.js is in STATIC_ASSETS', () => {
     assert.ok(SW_SRC.includes("'./src/engine/pareto.js'"), 'pareto.js pre-cached');
   });
 
-  test('cache name is wattwindow-v13-static', () => {
-    assert.ok(SW_CODE.includes("'v13-static'"), 'cache suffix is v13-static');
+  test('cache name is wattwindow-v14-static', () => {
+    assert.ok(SW_CODE.includes("'v14-static'"), 'cache suffix is v14-static');
+    assert.ok(!SW_CODE.includes('v13-static'), 'old v13 cache name fully removed');
     assert.ok(!SW_CODE.includes('v12-static'), 'old v12 cache name fully removed');
     assert.ok(!SW_CODE.includes('v11-static'), 'old v11 cache name fully removed');
     assert.ok(!SW_CODE.includes('v10-static'), 'old v10 cache name fully removed');

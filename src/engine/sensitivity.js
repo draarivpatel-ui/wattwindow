@@ -190,6 +190,20 @@ export function computeSensitivitySweep(actualDataset, mlForecast, options = {})
       (userLambda === 0 ? ' (bill-only)' : '') +
       ', where forecast error changes no schedule decision on this scenario, so the balanced weight is shown to make the forecast-error impact on carbon-aware dispatch visible.';
 
+  // P3-1 (v10.1): when the reference "base" forecast level itself leaves a
+  // block appliance unscheduled, every delta vs base is measured against an
+  // already-degraded reference schedule. Surface an explicit note so the
+  // panel and print card never imply the base plan is clean.
+  const baseUnscheduledNote =
+    basePoint && basePoint.unplacedApplianceIds && basePoint.unplacedApplianceIds.length > 0
+      ? 'Note: the base forecast plan itself leaves ' +
+        basePoint.unplacedApplianceIds.map((id) => {
+          const app = evalDataset.appliances.find((a) => a.id === id);
+          return app ? app.name : id;
+        }).join(', ') +
+        ' unscheduled (no valid window slot after higher-priority blocks were placed), so all deltas vs base are measured against an already-degraded reference schedule.'
+      : null;
+
   return {
     baseline: {
       billUSD: baseline.billUSD,
@@ -205,8 +219,10 @@ export function computeSensitivitySweep(actualDataset, mlForecast, options = {})
     userLambda,
     evaluatedAtUserWeight,
     weightNote,
+    baseUnscheduledNote,
     disclosure:
       weightNote +
+      (baseUnscheduledNote ? ' ' + baseUnscheduledNote : '') +
       ' Each error level scales the ML solar and carbon forecasts by the shown ' +
       'multiplier, re-plans with the deterministic optimizer on that perturbed ' +
       'forecast, then evaluates the plan on the same realized actuals. ' +
@@ -384,11 +400,18 @@ export function buildSensitivityPrintLine(sweepResult) {
         ' $/kg).'
       : '';
 
+  // P3-1 (v10.1): when the base forecast level itself carries an unscheduled
+  // appliance, append an explicit note so the printed deltas are transparently
+  // interpreted against a degraded base reference.
+  const baseNoteSuffix =
+    sweepResult.baseUnscheduledNote ? ' ' + sweepResult.baseUnscheduledNote : '';
+
   if (absDelta < 0.005) {
     return (
       'Forecast sensitivity: plan is stable across +/-20% solar and carbon ' +
       'forecast error (worst case under $0.01/day vs base forecast).' +
-      weightSuffix
+      weightSuffix +
+      baseNoteSuffix
     );
   }
 
@@ -397,7 +420,8 @@ export function buildSensitivityPrintLine(sweepResult) {
     'Forecast sensitivity: worst-case $' + absDelta.toFixed(2) + '/day ' + direction +
     ' than base forecast at ' + worst.label + ' error (bill $' + worst.billUSD.toFixed(2) +
     ' vs $' + base.billUSD.toFixed(2) + ').' +
-    weightSuffix
+    weightSuffix +
+    baseNoteSuffix
   );
 }
 
