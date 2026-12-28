@@ -981,6 +981,109 @@ body {
   font-style: italic;
 }
 
+/* Forecast Uncertainty & Error-Budget Sensitivity Panel */
+.sensitivity-intro {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  margin-bottom: 16px;
+  line-height: 1.5;
+}
+.sensitivity-level-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+}
+.sensitivity-level-btn {
+  padding: 8px 16px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s;
+  font-family: inherit;
+  min-height: 44px;
+  min-width: 44px;
+}
+.sensitivity-level-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.sensitivity-level-btn.active {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+.sensitivity-level-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sensitivity-table-wrapper {
+  margin-top: 16px;
+  overflow-x: auto;
+}
+.sensitivity-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.sensitivity-table th {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 2px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-weight: 700;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.sensitivity-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  white-space: nowrap;
+}
+.sensitivity-table tr.sensitivity-row-base td {
+  background: var(--bg-sunken);
+  font-weight: 700;
+}
+.sensitivity-table td.sensitivity-delta-good {
+  color: var(--success);
+  font-weight: 700;
+}
+.sensitivity-table td.sensitivity-delta-warn {
+  color: var(--warning);
+  font-weight: 700;
+}
+.sensitivity-table td.sensitivity-delta-neutral {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.sensitivity-violation-summary {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  margin-top: 10px;
+  line-height: 1.5;
+}
+.sensitivity-disclosure {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  margin-top: 12px;
+  line-height: 1.5;
+  font-style: italic;
+}
+.sensitivity-actions {
+  margin-top: 16px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 /* Demo overlay */
 .demo-overlay {
   position: fixed;
@@ -1278,6 +1381,17 @@ body {
   }
 
   .print-card-resilience {
+    font-size: 10px;
+    color: #000000;
+    margin: 4px 0;
+    padding: 4px 8px;
+    border: 1px solid #000000;
+    border-radius: 3px;
+    background: #ffffff;
+    line-height: 1.3;
+  }
+
+  .print-card-sensitivity {
     font-size: 10px;
     color: #000000;
     margin: 4px 0;

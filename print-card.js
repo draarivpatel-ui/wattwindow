@@ -11,6 +11,7 @@ import { trainForecaster, forecastNext24h, buildPresetForecastContext } from './
 import { computeStorageAttribution, buildAttributionCards } from './src/engine/attribution.js';
 import { computeParetoFrontier, buildParetoSummaryRows } from './src/engine/pareto.js';
 import { computeResilienceComparison, buildResiliencePrintLine, DEFAULT_RESILIENCE_SCENARIO } from './src/engine/resilience.js';
+import { computeSensitivitySweep, buildSensitivityPrintLine } from './src/engine/sensitivity.js';
 
 // Peak window: 16:00-21:00 (hours 16, 17, 18, 19, 20). Matches the app's
 // peak-zone shading and telemetry definitions.
@@ -59,8 +60,10 @@ export function findRunWindows(placement, app) {
 //   bill vs carbon frontier summary section
 // resilienceResult: optional from computeResilienceComparison() for the
 //   1-line grid-event resilience summary
+// sensitivityResult: optional from computeSensitivitySweep() for the
+//   1-line forecast uncertainty sensitivity summary
 // Returns a plain object with all display-ready strings (no DOM references).
-export function buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult = null, paretoResult = null, resilienceResult = null) {
+export function buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult = null, paretoResult = null, resilienceResult = null, sensitivityResult = null) {
   const baseline = baselineResult.telemetry;
   const optimized = optimizedResult.telemetry;
 
@@ -144,6 +147,10 @@ export function buildShiftCardModel(dataset, baselineResult, optimizedResult, at
     model.resilienceLine = buildResiliencePrintLine(resilienceResult);
   }
 
+  if (sensitivityResult) {
+    model.sensitivityLine = buildSensitivityPrintLine(sensitivityResult);
+  }
+
   return model;
 }
 
@@ -194,17 +201,19 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
 
     const baselineResult = evaluateBaseline(dataset);
 
+    // Always train and forecast for the sensitivity panel
+    const models = trainForecaster(12025, 0.5);
+    const { contextProvider, initialLaggedIrradiance } = buildPresetForecastContext(preset);
+    const mlForecast = forecastNext24h(
+      models.solar.model,
+      models.carbon.model,
+      contextProvider,
+      initialLaggedIrradiance
+    );
+
     let optimizedResult;
     if (state.scheduleSource === 'ml') {
-      // ML mode: train, forecast, plan on forecast, evaluate on actuals.
-      const models = trainForecaster(12025, 0.5);
-      const { contextProvider, initialLaggedIrradiance } = buildPresetForecastContext(preset);
-      const mlForecast = forecastNext24h(
-        models.solar.model,
-        models.carbon.model,
-        contextProvider,
-        initialLaggedIrradiance
-      );
+      // ML mode: plan on forecast, evaluate on actuals.
       const evalResult = evaluateForecastVsOracle(dataset, mlForecast);
       optimizedResult = evalResult.mlRealized;
     } else {
@@ -218,6 +227,7 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       attributionResult: computeStorageAttribution(dataset),
       paretoResult: computeParetoFrontier(dataset),
       resilienceResult: computeResilienceComparison(dataset, DEFAULT_RESILIENCE_SCENARIO),
+      sensitivityResult: computeSensitivitySweep(dataset, mlForecast),
     };
   }
 
@@ -333,6 +343,13 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       );
     }
 
+    // Sensitivity summary (1 line, if available)
+    if (model.sensitivityLine) {
+      container.appendChild(
+        el('p', 'print-card-sensitivity', model.sensitivityLine)
+      );
+    }
+
     // Footer
     container.appendChild(
       el('p', 'print-card-footer', 'Generated offline by WattWindow. Zero backend, zero tracking. Same input, same plan, every time.')
@@ -341,8 +358,8 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
 
   function populateShiftCard() {
     const state = readStateFromDom();
-    const { dataset, baselineResult, optimizedResult, attributionResult, paretoResult, resilienceResult } = computeResults(state);
-    const model = buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult, paretoResult, resilienceResult);
+    const { dataset, baselineResult, optimizedResult, attributionResult, paretoResult, resilienceResult, sensitivityResult } = computeResults(state);
+    const model = buildShiftCardModel(dataset, baselineResult, optimizedResult, attributionResult, paretoResult, resilienceResult, sensitivityResult);
     renderShiftCard(model);
   }
 

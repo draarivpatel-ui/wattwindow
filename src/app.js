@@ -30,6 +30,15 @@ import {
   buildResilienceSummaryRows,
 } from './engine/resilience.js';
 import {
+  SENSITIVITY_LEVELS,
+  SENSITIVITY_LEVEL_ORDER,
+  DEFAULT_SENSITIVITY_LEVEL,
+  computeSensitivitySweep,
+  buildSensitivitySummaryRows,
+  buildSensitivityViolationSummary,
+  sensitivityToCSV,
+} from './engine/sensitivity.js';
+import {
   scheduleToCSV,
   summaryToCSV,
   buildJSONReport,
@@ -57,6 +66,7 @@ const state = {
   paretoResult: null, // { baseline, points } from computeParetoFrontier
   resilienceScenarioId: DEFAULT_RESILIENCE_SCENARIO,
   resilienceResult: null, // from computeResilienceComparison
+  sensitivityResult: null, // from computeSensitivitySweep
   hash: '',
   demoStep: -1, // -1 = demo not active
   theme: 'light',
@@ -194,12 +204,21 @@ function recomputeAll() {
   // state.dataset is ALWAYS the actuals dataset
   state.dataset = currentDataset();
 
-  // Compute ML forecast if in ML mode. Uses ONLY forecast-available weather
-  // (preset.weatherForecast), never preset.solar or preset.carbon.
-  if (state.scheduleSource === 'ml' && state.mlModels) {
+  // Always compute the ML forecast for the sensitivity panel, regardless of
+  // schedule source. Uses ONLY forecast-available weather (preset.weatherForecast),
+  // never preset.solar or preset.carbon. In ML mode this same forecast drives
+  // the forecast-vs-oracle evaluation; in oracle mode it feeds only the
+  // sensitivity sweep.
+  if (state.mlModels) {
     computeMLForecast();
   } else {
     state.mlForecast = null;
+  }
+
+  // Forecast-vs-oracle evaluation only runs in ML mode
+  if (state.scheduleSource === 'ml' && state.mlForecast) {
+    state.mlEvalResult = evaluateForecastVsOracle(state.dataset, state.mlForecast);
+  } else {
     state.mlEvalResult = null;
   }
 
@@ -210,7 +229,6 @@ function recomputeAll() {
   if (state.scheduleSource === 'ml' && state.mlForecast) {
     // ML mode: plan on forecast, evaluate placements on ACTUALS.
     // state.optimizedResult becomes the ML-realized result (honest assessment).
-    state.mlEvalResult = evaluateForecastVsOracle(state.dataset, state.mlForecast);
     state.optimizedResult = state.mlEvalResult.mlRealized;
   } else {
     // Oracle mode: plan and evaluate on actuals (perfect foresight)
@@ -247,6 +265,13 @@ function recomputeAll() {
   // Resilience simulator: compare 3 strategies against the selected grid event
   state.resilienceResult = computeResilienceComparison(state.dataset, state.resilienceScenarioId);
 
+  // Forecast uncertainty sensitivity: sweep +/-20% forecast error on the ML forecast
+  if (state.mlForecast) {
+    state.sensitivityResult = computeSensitivitySweep(state.dataset, state.mlForecast);
+  } else {
+    state.sensitivityResult = null;
+  }
+
   // Render everything
   renderVerdict();
   renderTariffChart();
@@ -256,6 +281,7 @@ function recomputeAll() {
   renderAttributionComparator();
   renderParetoExplorer();
   renderResilienceSimulator();
+  renderSensitivityPanel();
   renderMLMetrics();
   renderHash();
   renderForecastValue();
@@ -1801,6 +1827,288 @@ function renderResilienceSimulator() {
 }
 
 // ---------------------------------------------------------------------------
+// Forecast Uncertainty & Error-Budget Sensitivity Panel
+// ---------------------------------------------------------------------------
+function renderSensitivityPanel() {
+  const svg = $('sensitivity-chart');
+  const buttonsContainer = $('sensitivity-level-buttons');
+  const tableContainer = $('sensitivity-table');
+  const violationEl = $('sensitivity-violation-summary');
+  const disclosureEl = $('sensitivity-disclosure');
+  if (!svg || !buttonsContainer || !tableContainer || !state.sensitivityResult) return;
+
+  svg.innerHTML = '';
+  buttonsContainer.innerHTML = '';
+  tableContainer.innerHTML = '';
+
+  const result = state.sensitivityResult;
+  const { points, disclosure } = result;
+
+  if (disclosureEl) disclosureEl.textContent = disclosure;
+  if (violationEl) violationEl.textContent = buildSensitivityViolationSummary(result);
+
+  // -------------------------------------------------------------------------
+  // Level quick-select buttons (44px minimum touch targets)
+  // -------------------------------------------------------------------------
+  // Buttons highlight the corresponding column in the chart and table. Since
+  // all 5 levels are always computed, clicking a button scrolls/highlights
+  // rather than recomputing. The active level is tracked for visual focus.
+  for (const level of SENSITIVITY_LEVELS) {
+    const btn = el('button', {
+      className: 'sensitivity-level-btn',
+      'data-level': level.id,
+      textContent: level.shortLabel,
+      title: level.label + ' forecast error: scales solar and carbon forecasts by ' + level.solarMultiplier.toFixed(2),
+    });
+    btn.addEventListener('click', () => {
+      // Highlight the corresponding table row
+      document.querySelectorAll('.sensitivity-level-btn').forEach((b) => {
+        b.classList.toggle('active', b.getAttribute('data-level') === level.id);
+      });
+      document.querySelectorAll('.sensitivity-table tr').forEach((tr) => {
+        tr.classList.toggle('sensitivity-row-highlight', tr.getAttribute('data-level') === level.id);
+      });
+    });
+    buttonsContainer.appendChild(btn);
+  }
+
+  // -------------------------------------------------------------------------
+  // SVG dual-line chart: bill ($) and carbon (kg) across 5 error levels.
+  // Pure createElementNS, theme-safe CSS tokens.
+  // -------------------------------------------------------------------------
+  const W = 960;
+  const H = 340;
+  const padL = 56;
+  const padR = 72;
+  const padT = 48;
+  const padB = 56;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const bills = points.map((p) => p.billUSD);
+  const carbons = points.map((p) => p.carbonKG);
+  const minBill = Math.min(...bills);
+  const maxBill = Math.max(...bills);
+  const minCarbon = Math.min(...carbons);
+  const maxCarbon = Math.max(...carbons);
+  const billRange = Math.max(maxBill - minBill, 0.01);
+  const carbonRange = Math.max(maxCarbon - minCarbon, 0.01);
+  const billPad = billRange * 0.15;
+  const carbonPad = carbonRange * 0.15;
+
+  function xCenter(i) {
+    return padL + (i + 0.5) * (plotW / points.length);
+  }
+  function yBill(v) {
+    return padT + plotH - ((v - (minBill - billPad)) / (billRange + 2 * billPad)) * plotH;
+  }
+  function yCarbon(v) {
+    return padT + plotH - ((v - (minCarbon - carbonPad)) / (carbonRange + 2 * carbonPad)) * plotH;
+  }
+
+  // Y-axis gridlines + tick labels (bill scale, left)
+  const billTicks = [minBill - billPad, (minBill + maxBill) / 2, maxBill + billPad];
+  for (const tick of billTicks) {
+    const ty = yBill(tick);
+    svg.appendChild(
+      svgEl('line', {
+        x1: padL,
+        y1: ty,
+        x2: W - padR,
+        y2: ty,
+        stroke: 'var(--border)',
+        'stroke-width': 1,
+        'stroke-dasharray': '2 4',
+        opacity: 0.6,
+      })
+    );
+    const label = svgEl('text', {
+      x: padL - 6,
+      y: ty + 3,
+      'text-anchor': 'end',
+      'font-size': '10',
+      fill: 'var(--text-muted)',
+    });
+    label.textContent = '$' + tick.toFixed(2);
+    svg.appendChild(label);
+  }
+
+  // Carbon axis labels (right side)
+  const carbonTicks = [minCarbon - carbonPad, (minCarbon + maxCarbon) / 2, maxCarbon + carbonPad];
+  for (const tick of carbonTicks) {
+    const ty = yCarbon(tick);
+    const label = svgEl('text', {
+      x: W - padR + 6,
+      y: ty + 3,
+      'text-anchor': 'start',
+      'font-size': '10',
+      fill: 'var(--carbon)',
+    });
+    label.textContent = tick.toFixed(1) + ' kg';
+    svg.appendChild(label);
+  }
+
+  // Base case vertical marker
+  const baseIndex = points.findIndex((p) => p.id === 'base');
+  if (baseIndex >= 0) {
+    const bx = xCenter(baseIndex);
+    svg.appendChild(
+      svgEl('line', {
+        x1: bx,
+        y1: padT,
+        x2: bx,
+        y2: padT + plotH,
+        stroke: 'var(--border-strong)',
+        'stroke-width': 1.5,
+        'stroke-dasharray': '4 3',
+        opacity: 0.5,
+      })
+    );
+    const baseLabel = svgEl('text', {
+      x: bx,
+      y: padT - 8,
+      'text-anchor': 'middle',
+      'font-size': '10',
+      'font-weight': '700',
+      fill: 'var(--text-secondary)',
+    });
+    baseLabel.textContent = 'Base';
+    svg.appendChild(baseLabel);
+  }
+
+  // Bill line (left axis, accent color)
+  const billPoints = points.map((p, i) => xCenter(i) + ',' + yBill(p.billUSD));
+  svg.appendChild(
+    svgEl('polyline', {
+      points: billPoints.join(' '),
+      fill: 'none',
+      stroke: 'var(--accent)',
+      'stroke-width': 2.5,
+      'stroke-linejoin': 'round',
+      'stroke-linecap': 'round',
+    })
+  );
+  for (let i = 0; i < points.length; i++) {
+    svg.appendChild(
+      svgEl('circle', {
+        cx: xCenter(i),
+        cy: yBill(points[i].billUSD),
+        r: points[i].id === 'base' ? 6 : 4,
+        fill: 'var(--accent)',
+      })
+    );
+  }
+
+  // Carbon line (right axis, carbon color)
+  const carbonPoints = points.map((p, i) => xCenter(i) + ',' + yCarbon(p.carbonKG));
+  svg.appendChild(
+    svgEl('polyline', {
+      points: carbonPoints.join(' '),
+      fill: 'none',
+      stroke: 'var(--carbon)',
+      'stroke-width': 2.5,
+      'stroke-linejoin': 'round',
+      'stroke-linecap': 'round',
+      'stroke-dasharray': '6 3',
+    })
+  );
+  for (let i = 0; i < points.length; i++) {
+    svg.appendChild(
+      svgEl('circle', {
+        cx: xCenter(i),
+        cy: yCarbon(points[i].carbonKG),
+        r: points[i].id === 'base' ? 6 : 4,
+        fill: 'var(--carbon)',
+      })
+    );
+  }
+
+  // X-axis labels (error levels)
+  for (let i = 0; i < points.length; i++) {
+    const label = svgEl('text', {
+      x: xCenter(i),
+      y: H - padB + 18,
+      'text-anchor': 'middle',
+      'font-size': '10',
+      'font-weight': points[i].id === 'base' ? '700' : '400',
+      fill: points[i].id === 'base' ? 'var(--text)' : 'var(--text-muted)',
+    });
+    label.textContent = points[i].shortLabel;
+    svg.appendChild(label);
+  }
+
+  // Axis titles
+  const billAxisLabel = svgEl('text', {
+    x: 14,
+    y: padT + plotH / 2,
+    'text-anchor': 'middle',
+    'font-size': '10',
+    fill: 'var(--accent)',
+    transform: 'rotate(-90 14 ' + (padT + plotH / 2) + ')',
+  });
+  billAxisLabel.textContent = 'Daily Bill ($)';
+  svg.appendChild(billAxisLabel);
+
+  const carbonAxisLabel = svgEl('text', {
+    x: W - 10,
+    y: padT + plotH / 2,
+    'text-anchor': 'middle',
+    'font-size': '10',
+    fill: 'var(--carbon)',
+    transform: 'rotate(90 ' + (W - 10) + ' ' + (padT + plotH / 2) + ')',
+  });
+  carbonAxisLabel.textContent = 'Daily CO2 (kg)';
+  svg.appendChild(carbonAxisLabel);
+
+  // Legend
+  const legendY = 20;
+  const legendItems = [
+    { color: 'var(--accent)', label: 'Daily Bill ($)', x: padL },
+    { color: 'var(--carbon)', label: 'Daily CO2 (kg)', x: padL + 160 },
+  ];
+  for (const item of legendItems) {
+    svg.appendChild(svgEl('rect', { x: item.x, y: legendY - 8, width: 12, height: 3, fill: item.color, rx: 1 }));
+    const t = svgEl('text', { x: item.x + 16, y: legendY - 3, 'font-size': '10', fill: 'var(--text-muted)' });
+    t.textContent = item.label;
+    svg.appendChild(t);
+  }
+
+  // -------------------------------------------------------------------------
+  // Summary table with exact numbers
+  // -------------------------------------------------------------------------
+  const rows = buildSensitivitySummaryRows(result);
+  const table = el('table', { className: 'sensitivity-table' });
+  const thead = el('thead');
+  const headRow = el('tr');
+  const headers = ['Error Level', 'Daily Bill', 'Daily CO2', 'Peak kW', 'Violations', 'Bill Saved', 'CO2 Avoided', 'Bill vs Base', 'CO2 vs Base'];
+  for (const h of headers) {
+    headRow.appendChild(el('th', { textContent: h }));
+  }
+  thead.appendChild(headRow);
+  table.appendChild(thead);
+
+  const tbody = el('tbody');
+  for (const row of rows) {
+    const tr = el('tr', {
+      className: row.isBase ? 'sensitivity-row-base' : '',
+      'data-level': row.id,
+    });
+    tr.appendChild(el('td', { textContent: row.label }));
+    tr.appendChild(el('td', { textContent: row.billLabel }));
+    tr.appendChild(el('td', { textContent: row.carbonLabel }));
+    tr.appendChild(el('td', { textContent: row.peakLabel }));
+    tr.appendChild(el('td', { textContent: row.violationLabel }));
+    tr.appendChild(el('td', { textContent: row.billSavingsLabel }));
+    tr.appendChild(el('td', { textContent: row.carbonSavingsLabel }));
+    tr.appendChild(el('td', { className: row.billDeltaClass, textContent: row.billDeltaLabel }));
+    tr.appendChild(el('td', { className: row.carbonDeltaClass, textContent: row.carbonDeltaLabel }));
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  tableContainer.appendChild(table);
+}
+
+// ---------------------------------------------------------------------------
 // ML Metrics Panel
 // ---------------------------------------------------------------------------
 function renderMLMetrics() {
@@ -2005,6 +2313,10 @@ function wireEvents() {
       'text/csv'
     );
   });
+  $('export-sensitivity-csv').addEventListener('click', () => {
+    if (!state.sensitivityResult) return;
+    downloadFile('wattwindow_sensitivity.csv', sensitivityToCSV(state.sensitivityResult), 'text/csv');
+  });
   $('export-json').addEventListener('click', () => {
     const report = buildJSONReport(
       state.dataset,
@@ -2020,6 +2332,10 @@ function wireEvents() {
     // Attach Pareto frontier sweep (computed live by the engine).
     if (state.paretoResult) {
       report.paretoFrontier = state.paretoResult;
+    }
+    // Attach forecast uncertainty sensitivity sweep (computed live by the engine).
+    if (state.sensitivityResult) {
+      report.forecastSensitivity = state.sensitivityResult;
     }
     downloadFile('wattwindow_report.json', JSON.stringify(report, null, 2), 'application/json');
   });

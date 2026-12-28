@@ -159,6 +159,30 @@
       <p id="resilience-disclosure" class="resilience-disclosure"></p>
     </section>
 
+    <!-- Forecast Uncertainty & Error-Budget Sensitivity Panel -->
+    <section id="section-sensitivity" class="panel" aria-labelledby="sensitivity-heading">
+      <div class="panel-header">
+        <h2 id="sensitivity-heading">Forecast Uncertainty Sensitivity</h2>
+      </div>
+      <p class="sensitivity-intro">
+        How robust is the ML-planned schedule when the forecast is wrong?
+        Dial solar and carbon forecast error from -20% to +20%. At each level
+        the deterministic optimizer re-plans on the perturbed forecast, then
+        the plan is evaluated on the same realized actuals. Every number is
+        computed live by the engine.
+      </p>
+      <div id="sensitivity-level-buttons" class="sensitivity-level-buttons" role="group" aria-label="Forecast error levels"></div>
+      <div class="chart-container">
+        <svg id="sensitivity-chart" viewBox="0 0 960 340" role="img" aria-label="Daily bill and carbon across five forecast error levels from minus 20 percent to plus 20 percent"></svg>
+      </div>
+      <div id="sensitivity-table" class="sensitivity-table-wrapper"></div>
+      <p id="sensitivity-violation-summary" class="sensitivity-violation-summary"></p>
+      <p id="sensitivity-disclosure" class="sensitivity-disclosure"></p>
+      <div class="sensitivity-actions">
+        <button id="export-sensitivity-csv" class="btn btn-secondary">Download Sensitivity CSV</button>
+      </div>
+    </section>
+
     <!-- Step 4: ML Forecaster Panel -->
     <section id="section-ml" class="panel" aria-labelledby="ml-heading">
       <div class="panel-header">

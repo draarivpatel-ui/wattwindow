@@ -1,0 +1,756 @@
+// WattWindow test suite: Forecast Uncertainty & Error-Budget Sensitivity Panel.
+// Covers: 5 sensitivity level definitions, getSensitivityLevel lookup,
+// buildPerturbedForecastDataset clamping and isolation, computeSensitivitySweep
+// structure across all 4 presets, exact parity of the base level with calling
+// the core engine directly (optimize on forecast, solveFlows on actuals),
+// delta math vs base, determinism (same input -> byte-identical output),
+// zero NaN/undefined/Infinity, OWASP CSV formula neutralization, formatting
+// helpers, print line builder, violation summary, SW v12 contract
+// (sensitivity.js precached), UI hygiene (zero innerHTML in sensitivity
+// render, 44px level buttons, theme-safe SVG tokens), and zero diff in core
+// engine files and LICENSE (SHA-256 pinned).
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+
+import { buildDataset, PRESET_ORDER, PRESETS } from '../src/engine/presets.js';
+import { optimize, evaluateBaseline, solveFlows, computeTelemetry } from '../src/engine/optimizer.js';
+import { validateSchedule } from '../src/engine/constraints.js';
+import { trainForecaster, forecastNext24h, buildPresetForecastContext } from '../src/engine/ml-forecast.js';
+import {
+  SENSITIVITY_LEVELS,
+  SENSITIVITY_LEVEL_ORDER,
+  DEFAULT_SENSITIVITY_LEVEL,
+  getSensitivityLevel,
+  buildPerturbedForecastDataset,
+  computeSensitivitySweep,
+  sensitivityToCSV,
+  SENSITIVITY_CSV_HEADER,
+  buildSensitivitySummaryRows,
+  buildSensitivityPrintLine,
+  buildSensitivityViolationSummary,
+} from '../src/engine/sensitivity.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SW_SRC = readFileSync(join(ROOT, 'sw.js'), 'utf8');
+const SW_CODE = SW_SRC.replace(/\/\/[^\n]*/g, '');
+const APP_SRC = readFileSync(join(ROOT, 'src/app.js'), 'utf8');
+const CSS = readFileSync(join(ROOT, 'styles.css'), 'utf8');
+const HTML = readFileSync(join(ROOT, 'index.html'), 'utf8');
+
+// ---------------------------------------------------------------------------
+// Shared fixtures: train once, forecast per preset
+// ---------------------------------------------------------------------------
+const mlModels = trainForecaster(12025, 0.5);
+
+function forecastForPreset(presetId) {
+  const preset = PRESETS[presetId];
+  const { contextProvider, initialLaggedIrradiance } = buildPresetForecastContext(preset);
+  return forecastNext24h(
+    mlModels.solar.model,
+    mlModels.carbon.model,
+    contextProvider,
+    initialLaggedIrradiance
+  );
+}
+
+// ---------------------------------------------------------------------------
+// SENSITIVITY_LEVELS definitions
+// ---------------------------------------------------------------------------
+describe('SENSITIVITY_LEVELS', () => {
+  test('exactly 5 levels defined', () => {
+    assert.equal(SENSITIVITY_LEVELS.length, 5);
+  });
+
+  test('level ids are minus_20, minus_10, base, plus_10, plus_20', () => {
+    assert.deepEqual(
+      SENSITIVITY_LEVELS.map((l) => l.id),
+      ['minus_20', 'minus_10', 'base', 'plus_10', 'plus_20']
+    );
+  });
+
+  test('SENSITIVITY_LEVEL_ORDER matches level ids', () => {
+    assert.deepEqual(SENSITIVITY_LEVEL_ORDER, SENSITIVITY_LEVELS.map((l) => l.id));
+  });
+
+  test('all levels are frozen', () => {
+    for (const l of SENSITIVITY_LEVELS) {
+      assert.ok(Object.isFrozen(l), `${l.id} is frozen`);
+    }
+    assert.ok(Object.isFrozen(SENSITIVITY_LEVELS), 'array is frozen');
+    assert.ok(Object.isFrozen(SENSITIVITY_LEVEL_ORDER), 'order array is frozen');
+  });
+
+  test('multipliers are symmetric around base (1.0)', () => {
+    const byId = new Map(SENSITIVITY_LEVELS.map((l) => [l.id, l]));
+    assert.equal(byId.get('minus_20').solarMultiplier, 0.8);
+    assert.equal(byId.get('minus_10').solarMultiplier, 0.9);
+    assert.equal(byId.get('base').solarMultiplier, 1.0);
+    assert.equal(byId.get('plus_10').solarMultiplier, 1.1);
+    assert.equal(byId.get('plus_20').solarMultiplier, 1.2);
+    // Carbon mirrors solar at every level
+    for (const l of SENSITIVITY_LEVELS) {
+      assert.equal(l.carbonMultiplier, l.solarMultiplier, `${l.id} carbon mirrors solar`);
+    }
+  });
+
+  test('DEFAULT_SENSITIVITY_LEVEL is base', () => {
+    assert.equal(DEFAULT_SENSITIVITY_LEVEL, 'base');
+    assert.ok(SENSITIVITY_LEVEL_ORDER.includes(DEFAULT_SENSITIVITY_LEVEL));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// getSensitivityLevel
+// ---------------------------------------------------------------------------
+describe('getSensitivityLevel', () => {
+  test('returns the correct level for each valid id', () => {
+    for (const l of SENSITIVITY_LEVELS) {
+      assert.equal(getSensitivityLevel(l.id).id, l.id);
+    }
+  });
+
+  test('throws on unknown level id', () => {
+    assert.throws(() => getSensitivityLevel('nonexistent'), /Unknown sensitivity level/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// buildPerturbedForecastDataset
+// ---------------------------------------------------------------------------
+describe('buildPerturbedForecastDataset', () => {
+  test('scales solar and carbon by the level multipliers', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const level = getSensitivityLevel('plus_10');
+    const perturbed = buildPerturbedForecastDataset(ds, fc, level);
+    for (let h = 0; h < 24; h++) {
+      assert.ok(
+        Math.abs(perturbed.solar[h] - Math.max(0, fc.solarForecast[h] * 1.1)) < 1e-12,
+        `hour ${h} solar scaled by 1.1`
+      );
+      assert.ok(
+        Math.abs(perturbed.carbon[h] - Math.max(0, fc.carbonForecast[h] * 1.1)) < 1e-12,
+        `hour ${h} carbon scaled by 1.1`
+      );
+    }
+  });
+
+  test('clamps negative results to zero', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    // Construct a forecast with a negative value to verify clamping
+    const fc = {
+      solarForecast: new Array(24).fill(-5),
+      carbonForecast: new Array(24).fill(-1),
+    };
+    const level = getSensitivityLevel('base');
+    const perturbed = buildPerturbedForecastDataset(ds, fc, level);
+    for (let h = 0; h < 24; h++) {
+      assert.equal(perturbed.solar[h], 0, `hour ${h} solar clamped to 0`);
+      assert.equal(perturbed.carbon[h], 0, `hour ${h} carbon clamped to 0`);
+    }
+  });
+
+  test('preserves all non-solar/carbon fields from the actual dataset', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0.5 });
+    const fc = forecastForPreset('winter_weekday');
+    const level = getSensitivityLevel('minus_20');
+    const perturbed = buildPerturbedForecastDataset(ds, fc, level);
+    assert.deepEqual(perturbed.tariff, ds.tariff);
+    assert.equal(perturbed.feedIn, ds.feedIn);
+    assert.equal(perturbed.evTargetKWh, ds.evTargetKWh);
+    assert.equal(perturbed.lambda, ds.lambda);
+    assert.deepEqual(perturbed.battery, ds.battery);
+    assert.equal(perturbed.baseLoadKW, ds.baseLoadKW);
+    assert.equal(perturbed.presetId, ds.presetId);
+  });
+
+  test('does not mutate the input forecast arrays', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const solarCopy = [...fc.solarForecast];
+    const carbonCopy = [...fc.carbonForecast];
+    buildPerturbedForecastDataset(ds, fc, getSensitivityLevel('plus_20'));
+    assert.deepEqual(fc.solarForecast, solarCopy);
+    assert.deepEqual(fc.carbonForecast, carbonCopy);
+  });
+
+  test('base level (1.0) reproduces the forecast exactly', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const perturbed = buildPerturbedForecastDataset(ds, fc, getSensitivityLevel('base'));
+    for (let h = 0; h < 24; h++) {
+      assert.ok(Math.abs(perturbed.solar[h] - Math.max(0, fc.solarForecast[h])) < 1e-12);
+      assert.ok(Math.abs(perturbed.carbon[h] - Math.max(0, fc.carbonForecast[h])) < 1e-12);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// computeSensitivitySweep: structure across all presets
+// ---------------------------------------------------------------------------
+describe('computeSensitivitySweep structure', () => {
+  for (const presetId of PRESET_ORDER) {
+    describe(`preset=${presetId}`, () => {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      const fc = forecastForPreset(presetId);
+      const result = computeSensitivitySweep(ds, fc);
+
+      test('returns baseline, points, basePointId, and disclosure', () => {
+        assert.ok(result.baseline, 'has baseline');
+        assert.ok(result.points, 'has points');
+        assert.equal(result.basePointId, 'base');
+        assert.ok(typeof result.disclosure === 'string' && result.disclosure.length > 0, 'has disclosure');
+      });
+
+      test('has exactly 5 points in level order', () => {
+        assert.equal(result.points.length, 5);
+        assert.deepEqual(
+          result.points.map((p) => p.id),
+          ['minus_20', 'minus_10', 'base', 'plus_10', 'plus_20']
+        );
+      });
+
+      test('each point has all metric fields', () => {
+        for (const p of result.points) {
+          assert.equal(typeof p.billUSD, 'number', `${p.id}.billUSD`);
+          assert.equal(typeof p.carbonKG, 'number', `${p.id}.carbonKG`);
+          assert.equal(typeof p.peakImportKW, 'number', `${p.id}.peakImportKW`);
+          assert.equal(typeof p.onPeakImportKWh, 'number', `${p.id}.onPeakImportKWh`);
+          assert.equal(typeof p.solarSelfConsumptionPct, 'number', `${p.id}.solarSelfConsumptionPct`);
+          assert.equal(typeof p.violationCount, 'number', `${p.id}.violationCount`);
+          assert.ok(Array.isArray(p.violations), `${p.id}.violations is array`);
+          assert.equal(typeof p.billDeltaVsBaseUSD, 'number', `${p.id}.billDeltaVsBaseUSD`);
+          assert.equal(typeof p.carbonDeltaVsBaseKG, 'number', `${p.id}.carbonDeltaVsBaseKG`);
+          assert.equal(typeof p.billSavingsVsBaselineUSD, 'number', `${p.id}.billSavingsVsBaselineUSD`);
+          assert.equal(typeof p.carbonSavingsVsBaselineKG, 'number', `${p.id}.carbonSavingsVsBaselineKG`);
+        }
+      });
+
+      test('all metrics are finite and non-negative where expected', () => {
+        for (const p of result.points) {
+          assert.ok(Number.isFinite(p.billUSD), `${p.id} bill finite`);
+          assert.ok(Number.isFinite(p.carbonKG), `${p.id} carbon finite`);
+          assert.ok(p.peakImportKW >= 0, `${p.id} peak >= 0`);
+          assert.ok(p.onPeakImportKWh >= 0, `${p.id} onPeak >= 0`);
+          assert.ok(p.violationCount >= 0, `${p.id} violations >= 0`);
+          assert.ok(Number.isFinite(p.billDeltaVsBaseUSD), `${p.id} billDelta finite`);
+          assert.ok(Number.isFinite(p.carbonDeltaVsBaseKG), `${p.id} carbonDelta finite`);
+        }
+      });
+
+      test('base point has zero delta vs itself', () => {
+        const base = result.points.find((p) => p.id === 'base');
+        assert.ok(Math.abs(base.billDeltaVsBaseUSD) < 1e-12, 'base billDelta is zero');
+        assert.ok(Math.abs(base.carbonDeltaVsBaseKG) < 1e-12, 'base carbonDelta is zero');
+      });
+
+      test('baseline matches evaluateBaseline on the actual dataset', () => {
+        const direct = evaluateBaseline(ds);
+        assert.ok(Math.abs(result.baseline.billUSD - direct.telemetry.billUSD) < 1e-12);
+        assert.ok(Math.abs(result.baseline.carbonKG - direct.telemetry.carbonKG) < 1e-12);
+      });
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Base-level parity with direct engine calls
+// ---------------------------------------------------------------------------
+describe('base-level parity with core engine', () => {
+  for (const presetId of PRESET_ORDER) {
+    test(`preset=${presetId}: base point matches manual optimize+solveFlows+computeTelemetry`, () => {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      const fc = forecastForPreset(presetId);
+      const result = computeSensitivitySweep(ds, fc);
+      const base = result.points.find((p) => p.id === 'base');
+
+      // Manual replication: plan on unmodified forecast, evaluate on actuals
+      const forecastDataset = { ...ds, solar: [...fc.solarForecast], carbon: [...fc.carbonForecast] };
+      const planned = optimize(forecastDataset);
+      const realizedRows = solveFlows(planned.placements, ds);
+      const directTelemetry = computeTelemetry(realizedRows, ds);
+      const directViolations = validateSchedule(realizedRows, ds);
+
+      assert.ok(Math.abs(base.billUSD - directTelemetry.billUSD) < 1e-12, 'bill matches');
+      assert.ok(Math.abs(base.carbonKG - directTelemetry.carbonKG) < 1e-12, 'carbon matches');
+      assert.ok(Math.abs(base.peakImportKW - directTelemetry.peakImportKW) < 1e-12, 'peak matches');
+      assert.equal(base.violationCount, directViolations.length, 'violation count matches');
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Delta math vs base
+// ---------------------------------------------------------------------------
+describe('delta math vs base', () => {
+  for (const presetId of PRESET_ORDER) {
+    test(`preset=${presetId}: deltas are exact differences from base`, () => {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      const fc = forecastForPreset(presetId);
+      const result = computeSensitivitySweep(ds, fc);
+      const base = result.points.find((p) => p.id === 'base');
+      for (const p of result.points) {
+        assert.ok(
+          Math.abs(p.billDeltaVsBaseUSD - (p.billUSD - base.billUSD)) < 1e-12,
+          `${p.id} billDelta = bill - base.bill`
+        );
+        assert.ok(
+          Math.abs(p.carbonDeltaVsBaseKG - (p.carbonKG - base.carbonKG)) < 1e-12,
+          `${p.id} carbonDelta = carbon - base.carbon`
+        );
+      }
+    });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Determinism: same input -> byte-identical output
+// ---------------------------------------------------------------------------
+describe('determinism', () => {
+  test('computeSensitivitySweep is deterministic across repeated calls', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const a = computeSensitivitySweep(ds, fc);
+    const b = computeSensitivitySweep(ds, fc);
+    assert.deepEqual(a, b);
+  });
+
+  test('sensitivityToCSV is byte-identical across repeated calls', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeSensitivitySweep(ds, fc);
+    const csvA = sensitivityToCSV(result);
+    const csvB = sensitivityToCSV(computeSensitivitySweep(ds, fc));
+    assert.equal(csvA, csvB);
+  });
+
+  test('sensitivityToCSV is deterministic across all presets', () => {
+    for (const presetId of PRESET_ORDER) {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      const fc = forecastForPreset(presetId);
+      const csvA = sensitivityToCSV(computeSensitivitySweep(ds, fc));
+      const csvB = sensitivityToCSV(computeSensitivitySweep(ds, fc));
+      assert.equal(csvA, csvB, `${presetId} CSV deterministic`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// OWASP CSV formula neutralization
+// ---------------------------------------------------------------------------
+describe('OWASP CSV formula neutralization', () => {
+  test('CSV header matches expected column names', () => {
+    assert.equal(
+      SENSITIVITY_CSV_HEADER,
+      'error_level,solar_multiplier,carbon_multiplier,bill_usd,carbon_kg,peak_import_kw,on_peak_import_kwh,solar_self_consumption_pct,violation_count,bill_savings_vs_baseline_usd,carbon_savings_vs_baseline_kg,bill_delta_vs_base_usd,carbon_delta_vs_base_kg'
+    );
+  });
+
+  test('CSV has header + 5 data rows', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const csv = sensitivityToCSV(computeSensitivitySweep(ds, fc));
+    const lines = csv.trim().split('\n');
+    assert.equal(lines.length, 6, 'header + 5 data rows');
+    assert.equal(lines[0], SENSITIVITY_CSV_HEADER);
+  });
+
+  test('CSV numeric cells never begin with a formula trigger character', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const csv = sensitivityToCSV(computeSensitivitySweep(ds, fc));
+    const lines = csv.trim().split('\n').slice(1); // skip header
+    for (const line of lines) {
+      const cells = line.split(',');
+      // Skip the first cell (error_level label, which is sanitized)
+      for (let i = 1; i < cells.length; i++) {
+        const cell = cells[i];
+        assert.ok(
+          !/^[=+\-@]/.test(cell),
+          `numeric cell "${cell}" does not start with = + - @`
+        );
+      }
+    }
+  });
+
+  test('error_level labels that start with - are neutralized with a single quote', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const csv = sensitivityToCSV(computeSensitivitySweep(ds, fc));
+    const lines = csv.trim().split('\n').slice(1);
+    // minus_20 and minus_10 labels start with "-", which is a formula trigger
+    const minus20Line = lines.find((l) => l.includes('minus') || l.includes("'-20%") || l.includes("'-10%"));
+    // The label cell for -20% and -10% must be prefixed with '
+    const firstCells = lines.map((l) => l.split(',')[0]);
+    assert.ok(
+      firstCells.some((c) => c.startsWith("'")),
+      'at least one label cell is neutralized with a single-quote prefix'
+    );
+  });
+
+  test('CSV ends with a trailing newline', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const csv = sensitivityToCSV(computeSensitivitySweep(ds, fc));
+    assert.ok(csv.endsWith('\n'), 'CSV ends with newline');
+  });
+
+  test('each data row has exactly 13 columns', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const csv = sensitivityToCSV(computeSensitivitySweep(ds, fc));
+    const lines = csv.trim().split('\n').slice(1);
+    for (const line of lines) {
+      assert.equal(line.split(',').length, 13, `row has 13 columns: ${line}`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Formatting helpers
+// ---------------------------------------------------------------------------
+describe('buildSensitivitySummaryRows', () => {
+  test('returns 5 rows with all display fields', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeSensitivitySweep(ds, fc);
+    const rows = buildSensitivitySummaryRows(result);
+    assert.equal(rows.length, 5);
+    for (const row of rows) {
+      assert.equal(typeof row.id, 'string');
+      assert.equal(typeof row.label, 'string');
+      assert.equal(typeof row.billLabel, 'string');
+      assert.ok(row.billLabel.startsWith('$'), 'billLabel starts with $');
+      assert.equal(typeof row.carbonLabel, 'string');
+      assert.ok(row.carbonLabel.endsWith(' kg'), 'carbonLabel ends with kg');
+      assert.equal(typeof row.violationLabel, 'string');
+      assert.equal(typeof row.billDeltaLabel, 'string');
+      assert.equal(typeof row.carbonDeltaLabel, 'string');
+      assert.equal(typeof row.isBase, 'boolean');
+    }
+  });
+
+  test('base row is flagged with isBase=true', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const rows = buildSensitivitySummaryRows(computeSensitivitySweep(ds, fc));
+    const baseRows = rows.filter((r) => r.isBase);
+    assert.equal(baseRows.length, 1);
+    assert.equal(baseRows[0].id, 'base');
+  });
+
+  test('base row delta labels show zero', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const rows = buildSensitivitySummaryRows(computeSensitivitySweep(ds, fc));
+    const base = rows.find((r) => r.id === 'base');
+    assert.equal(base.billDeltaLabel, '$0.00');
+    assert.equal(base.carbonDeltaLabel, '0.00 kg');
+  });
+
+  test('violation label is "none" when count is zero', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const rows = buildSensitivitySummaryRows(computeSensitivitySweep(ds, fc));
+    for (const row of rows) {
+      if (row.violationLabel === 'none') continue;
+      assert.ok(/^\d+$/.test(row.violationLabel), 'non-none violation label is a number');
+    }
+  });
+
+  test('no NaN or undefined in any display label across all presets', () => {
+    for (const presetId of PRESET_ORDER) {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      const fc = forecastForPreset(presetId);
+      const rows = buildSensitivitySummaryRows(computeSensitivitySweep(ds, fc));
+      for (const row of rows) {
+        for (const [key, value] of Object.entries(row)) {
+          if (typeof value !== 'string') continue;
+          assert.ok(!value.includes('NaN'), `${presetId}/${row.id}/${key} has no NaN`);
+          assert.ok(!value.includes('undefined'), `${presetId}/${row.id}/${key} has no undefined`);
+          assert.ok(!value.includes('Infinity'), `${presetId}/${row.id}/${key} has no Infinity`);
+        }
+      }
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Print line builder
+// ---------------------------------------------------------------------------
+describe('buildSensitivityPrintLine', () => {
+  test('returns null for null input', () => {
+    assert.equal(buildSensitivityPrintLine(null), null);
+  });
+
+  test('returns null for empty points', () => {
+    assert.equal(buildSensitivityPrintLine({ points: [] }), null);
+  });
+
+  test('returns a non-empty string for a valid sweep', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const line = buildSensitivityPrintLine(computeSensitivitySweep(ds, fc));
+    assert.ok(typeof line === 'string' && line.length > 0);
+    assert.ok(line.includes('Forecast sensitivity:'), 'starts with expected prefix');
+  });
+
+  test('print line has no NaN or undefined across all presets', () => {
+    for (const presetId of PRESET_ORDER) {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      const fc = forecastForPreset(presetId);
+      const line = buildSensitivityPrintLine(computeSensitivitySweep(ds, fc));
+      assert.ok(!line.includes('NaN'), `${presetId} no NaN`);
+      assert.ok(!line.includes('undefined'), `${presetId} no undefined`);
+    }
+  });
+
+  test('print line has no em dash or en dash', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const line = buildSensitivityPrintLine(computeSensitivitySweep(ds, fc));
+    assert.ok(!line.includes('\u2014'), 'no em dash');
+    assert.ok(!line.includes('\u2013'), 'no en dash');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Violation summary
+// ---------------------------------------------------------------------------
+describe('buildSensitivityViolationSummary', () => {
+  test('returns empty string for null input', () => {
+    assert.equal(buildSensitivityViolationSummary(null), '');
+  });
+
+  test('returns a string for a valid sweep', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const summary = buildSensitivityViolationSummary(computeSensitivitySweep(ds, fc));
+    assert.equal(typeof summary, 'string');
+  });
+
+  test('reports zero violations honestly when all levels are clean', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeSensitivitySweep(ds, fc);
+    const allClean = result.points.every((p) => p.violationCount === 0);
+    const summary = buildSensitivityViolationSummary(result);
+    if (allClean) {
+      assert.ok(summary.includes('Zero constraint violations'), 'reports zero violations');
+    } else {
+      assert.ok(summary.includes('Constraint violations on actuals'), 'reports violations');
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SW v12 contract: sensitivity.js precached
+// ---------------------------------------------------------------------------
+describe('sw.js v12 sensitivity contract', () => {
+  test('sensitivity.js is in STATIC_ASSETS', () => {
+    assert.ok(SW_SRC.includes("'./src/engine/sensitivity.js'"), 'sensitivity.js pre-cached');
+  });
+
+  test('cache name is wattwindow-v12-static', () => {
+    assert.ok(SW_CODE.includes("'v12-static'"), 'cache suffix is v12-static');
+    assert.ok(!SW_CODE.includes('v11-static'), 'old v11 cache name fully removed');
+    assert.ok(!SW_CODE.includes('v10-static'), 'old v10 cache name fully removed');
+    assert.ok(!SW_CODE.includes('v9-static'), 'old v9 cache name fully removed');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Core engine files remain byte-identical (zero diff)
+// ---------------------------------------------------------------------------
+describe('core engine zero-diff (presets, constraints, optimizer, ml-forecast, export, verdict, LICENSE)', () => {
+  const PINNED_CORE_HASHES = {
+    'src/engine/constraints.js': '499514aff5fac0245a61fad86387141a7d1c8456830b0ffb0f10e6ad91492da6',
+    'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
+    'src/engine/optimizer.js': '39f1db7f66edcc8cc5bdfce5dc3d74ed72573564f603243df361a8a41ccea0a5',
+    'src/engine/presets.js': 'a115ec53de7e0248669a8f82acef4f3f778cb0ae931594f6632a0a23850bdc24',
+    'src/engine/verdict.js': '0e494c5e8550fae5cafcd9e43465448872d3874a54a48ba8f22f3e09f5ba6aa4',
+    'src/engine/export.js': 'aabf21c6044933fc03ec250a3be6a5af47b317baf0842c69279a6e9fe8fe8fc5',
+    'LICENSE': '7c232d96fe3f7589c3b4830806743f1da9194ee0ea10ba34d8bab022e7052939',
+  };
+
+  test('core engine file hashes are pinned', () => {
+    for (const [relPath, expectedHash] of Object.entries(PINNED_CORE_HASHES)) {
+      const content = readFileSync(join(ROOT, relPath));
+      const actual = createHash('sha256').update(content).digest('hex');
+      assert.equal(actual, expectedHash, `${relPath} must remain byte-identical`);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// UI hygiene: sensitivity render function
+// ---------------------------------------------------------------------------
+describe('sensitivity UI hygiene', () => {
+  function extractRenderFn(src, fnName, nextMarker) {
+    const start = src.indexOf('function ' + fnName);
+    assert.ok(start >= 0, `${fnName} exists in app.js`);
+    const end = src.indexOf(nextMarker, start);
+    assert.ok(end > start, `${nextMarker} found after ${fnName}`);
+    return src.slice(start, end);
+  }
+
+  test('renderSensitivityPanel uses zero innerHTML with dynamic data', () => {
+    const block = extractRenderFn(APP_SRC, 'renderSensitivityPanel', '// ML Metrics Panel');
+    const assignments = block.match(/innerHTML\s*=\s*[^;]+;/g) || [];
+    for (const a of assignments) {
+      assert.ok(
+        /innerHTML\s*=\s*(''|""|``)\s*;/.test(a),
+        `innerHTML only assigned empty string: ${a}`
+      );
+    }
+  });
+
+  test('renderSensitivityPanel uses createElementNS via svgEl for SVG', () => {
+    const block = extractRenderFn(APP_SRC, 'renderSensitivityPanel', '// ML Metrics Panel');
+    assert.ok(block.includes('svgEl('), 'uses svgEl helper (createElementNS)');
+  });
+
+  test('sensitivity SVG chart uses theme-safe CSS tokens (no hardcoded colors)', () => {
+    const block = extractRenderFn(APP_SRC, 'renderSensitivityPanel', '// ML Metrics Panel');
+    assert.ok(!block.includes("'#ffffff'") && !block.includes('"#ffffff"'), 'no hardcoded #ffffff');
+    assert.ok(!block.includes("'#000000'") && !block.includes('"#000000"'), 'no hardcoded #000000');
+    assert.ok(block.includes('var(--text-muted)'), 'uses --text-muted token');
+    assert.ok(block.includes('var(--accent)'), 'uses --accent token');
+  });
+
+  test('sensitivity level buttons have min-height and min-width >= 44px in CSS', () => {
+    const m = CSS.match(/\.sensitivity-level-btn\s*\{([^}]*)\}/);
+    assert.ok(m, '.sensitivity-level-btn rule exists in styles.css');
+    const minHeight = m[1].match(/min-height:\s*(\d+(?:\.\d+)?)px/);
+    const minWidth = m[1].match(/min-width:\s*(\d+(?:\.\d+)?)px/);
+    assert.ok(minHeight, 'declares min-height');
+    assert.ok(minWidth, 'declares min-width');
+    assert.ok(parseFloat(minHeight[1]) >= 44, `min-height ${minHeight[1]}px >= 44px`);
+    assert.ok(parseFloat(minWidth[1]) >= 44, `min-width ${minWidth[1]}px >= 44px`);
+  });
+
+  test('sensitivity level buttons have a :focus-visible outline', () => {
+    assert.ok(
+      /\.sensitivity-level-btn:focus-visible\s*\{[^}]*outline\s*:/.test(CSS),
+      'has :focus-visible rule with outline'
+    );
+  });
+
+  test('index.html has the sensitivity section with proper heading structure', () => {
+    assert.ok(HTML.includes('id="section-sensitivity"'), 'section exists');
+    assert.ok(HTML.includes('id="sensitivity-heading"'), 'heading exists');
+    assert.ok(HTML.includes('id="sensitivity-chart"'), 'chart SVG exists');
+    assert.ok(HTML.includes('id="sensitivity-level-buttons"'), 'button container exists');
+    assert.ok(HTML.includes('id="sensitivity-table"'), 'table container exists');
+    assert.ok(HTML.includes('id="sensitivity-disclosure"'), 'disclosure element exists');
+    // No eyebrow/subtext above the h2 title
+    const sectionStart = HTML.indexOf('id="section-sensitivity"');
+    const headingStart = HTML.indexOf('id="sensitivity-heading"');
+    const between = HTML.slice(sectionStart, headingStart);
+    assert.ok(!between.includes('<p'), 'no paragraph before the h2 heading');
+  });
+
+  test('sensitivity section has no em dash or en dash in HTML', () => {
+    const sectionStart = HTML.indexOf('id="section-sensitivity"');
+    const sectionEnd = HTML.indexOf('<!-- Step 4:', sectionStart);
+    const section = HTML.slice(sectionStart, sectionEnd);
+    assert.ok(!section.includes('\u2014'), 'no em dash in sensitivity section');
+    assert.ok(!section.includes('\u2013'), 'no en dash in sensitivity section');
+  });
+
+  test('sensitivity.js engine has no em dash or en dash', () => {
+    const src = readFileSync(join(ROOT, 'src/engine/sensitivity.js'), 'utf8');
+    assert.ok(!src.includes('\u2014'), 'no em dash in sensitivity.js');
+    assert.ok(!src.includes('\u2013'), 'no en dash in sensitivity.js');
+  });
+
+  test('sensitivity.js has zero Math.random()', () => {
+    const src = readFileSync(join(ROOT, 'src/engine/sensitivity.js'), 'utf8');
+    const codeLines = src.split('\n').filter((l) => {
+      const t = l.trim();
+      return !t.startsWith('//') && !t.startsWith('*') && !t.startsWith('/*');
+    });
+    for (const line of codeLines) {
+      assert.ok(!line.includes('Math.random('), `no Math.random( in code: ${line}`);
+    }
+  });
+
+  test('sensitivity.js has zero external URLs', () => {
+    const src = readFileSync(join(ROOT, 'src/engine/sensitivity.js'), 'utf8');
+    const urlPattern = /https?:\/\/(?!www\.w3\.org\/2000\/svg)/g;
+    const matches = src.match(urlPattern);
+    assert.equal(matches, null, 'no external URLs in sensitivity.js');
+  });
+
+  test('print-card.js imports and uses sensitivity module', () => {
+    const src = readFileSync(join(ROOT, 'print-card.js'), 'utf8');
+    assert.ok(src.includes('sensitivity.js'), 'imports sensitivity module');
+    assert.ok(src.includes('computeSensitivitySweep'), 'uses computeSensitivitySweep');
+    assert.ok(src.includes('buildSensitivityPrintLine'), 'uses buildSensitivityPrintLine');
+  });
+
+  test('print card CSS has .print-card-sensitivity rule inside @media print', () => {
+    const printStart = CSS.indexOf('@media print');
+    assert.ok(printStart >= 0, '@media print block exists');
+    const printBlock = CSS.slice(printStart);
+    assert.ok(printBlock.includes('.print-card-sensitivity'), 'print sensitivity style exists');
+  });
+
+  test('app.js imports sensitivity module', () => {
+    assert.ok(APP_SRC.includes('sensitivity.js'), 'app.js imports sensitivity module');
+    assert.ok(APP_SRC.includes('computeSensitivitySweep'), 'app.js uses computeSensitivitySweep');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Honest behavior: error levels produce different plans, and the base level
+// matches the existing forecast-vs-oracle ML-realized result
+// ---------------------------------------------------------------------------
+describe('honest behavior', () => {
+  test('base level bill matches evaluateForecastVsOracle mlRealized bill', () => {
+    // The base sensitivity level (multiplier 1.0) plans on the unmodified ML
+    // forecast and evaluates on actuals. This must match the existing
+    // forecast-vs-oracle ML-realized evaluation exactly.
+    const ds = buildDataset('winter_weekday', { lambda: 0 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeSensitivitySweep(ds, fc);
+    const base = result.points.find((p) => p.id === 'base');
+
+    // Manual: plan on forecast, evaluate on actuals (same as evaluateForecastVsOracle)
+    const forecastDataset = { ...ds, solar: [...fc.solarForecast], carbon: [...fc.carbonForecast] };
+    const planned = optimize(forecastDataset);
+    const realizedRows = solveFlows(planned.placements, ds);
+    const telemetry = computeTelemetry(realizedRows, ds);
+
+    assert.ok(Math.abs(base.billUSD - telemetry.billUSD) < 1e-12, 'base bill matches ML-realized');
+  });
+
+  test('all error levels produce finite bills across all presets', () => {
+    for (const presetId of PRESET_ORDER) {
+      const ds = buildDataset(presetId, { lambda: 0 });
+      const fc = forecastForPreset(presetId);
+      const result = computeSensitivitySweep(ds, fc);
+      for (const p of result.points) {
+        assert.ok(Number.isFinite(p.billUSD), `${presetId}/${p.id} bill finite`);
+        assert.ok(Number.isFinite(p.carbonKG), `${presetId}/${p.id} carbon finite`);
+        assert.ok(p.billUSD >= 0, `${presetId}/${p.id} bill >= 0`);
+        assert.ok(p.carbonKG >= 0, `${presetId}/${p.id} carbon >= 0`);
+      }
+    }
+  });
+
+  test('sensitivity sweep works with non-zero lambda', () => {
+    const ds = buildDataset('winter_weekday', { lambda: 0.5 });
+    const fc = forecastForPreset('winter_weekday');
+    const result = computeSensitivitySweep(ds, fc);
+    assert.equal(result.points.length, 5);
+    for (const p of result.points) {
+      assert.ok(Number.isFinite(p.billUSD), `${p.id} bill finite with lambda=0.5`);
+    }
+  });
+});
