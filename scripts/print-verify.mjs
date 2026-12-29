@@ -3,7 +3,7 @@
 // Confirms the print shift card fits on STRICTLY 1 page in BOTH US Letter
 // (8.5x11in) and A4 (210x297mm) across all 4 presets in BOTH light and dark
 // themes (P2-1). Also verifies 0 console errors, 0px horizontal overflow at
-// 320x700 / 390x844 / 1280x800, and offline reload under wattwindow-v15-static.
+// 320x700 / 390x844 / 1280x800, and offline reload under wattwindow-v16-static.
 //
 // Usage:
 //   node scripts/print-verify.mjs
@@ -99,11 +99,11 @@ async function main() {
 
   const cacheEntry = results.offline.find((e) => e.cacheNames);
   if (cacheEntry) {
-    const hasV15 = cacheEntry.cacheNames.includes('wattwindow-v15-static');
-    if (hasV15) {
-      pass('offline cache: wattwindow-v15-static present (' + cacheEntry.cacheNames.join(', ') + ')');
+    const hasCache = cacheEntry.cacheNames.includes('wattwindow-v16-static');
+    if (hasCache) {
+      pass('offline cache: wattwindow-v16-static present (' + cacheEntry.cacheNames.join(', ') + ')');
     } else {
-      fail('offline cache: wattwindow-v15-static NOT found (got: ' + cacheEntry.cacheNames.join(', ') + ')');
+      fail('offline cache: wattwindow-v16-static NOT found (got: ' + cacheEntry.cacheNames.join(', ') + ')');
     }
   }
   const reloadEntry = results.offline.find((e) => e.offlineReloadOk !== undefined);

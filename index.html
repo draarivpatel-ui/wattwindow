@@ -163,6 +163,19 @@
       <p id="resilience-disclosure" class="resilience-disclosure"></p>
     </section>
 
+    <!-- Grid Shock Comparator: the optimizer re-plans the active day for 3 grid shocks -->
+    <section id="section-shocks" class="panel" aria-labelledby="shocks-heading">
+      <div class="panel-header">
+        <h2 id="shocks-heading">Grid Shock and Outage Comparator</h2>
+      </div>
+      <div id="shock-cards" class="shock-cards"></div>
+      <div id="shock-buttons" class="shock-buttons" role="group" aria-label="Choose the event shown in the 24-hour chart"></div>
+      <svg id="shock-chart" class="shock-chart" viewBox="0 0 960 330" role="img" aria-label="24-hour load shift for the selected event"></svg>
+      <div id="shock-survival" class="shock-survival" hidden></div>
+      <div id="shock-schedule" class="shock-schedule" hidden></div>
+      <p id="shock-disclosure" class="shock-disclosure"></p>
+    </section>
+
     <!-- Forecast Uncertainty & Error-Budget Sensitivity Panel -->
     <section id="section-sensitivity" class="panel" aria-labelledby="sensitivity-heading">
       <div class="panel-header">

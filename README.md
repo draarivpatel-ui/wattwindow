@@ -36,6 +36,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 - **Storage & Shifting Attribution Comparator**: runs the deterministic optimizer live across 3 storage configurations (0 kWh smart shifting only, 10 kWh current battery, 20 kWh double storage) on the active scenario and tariff. Renders an inline SVG comparison chart and 3 attribution cards that separate "Smart Appliance Shifting Savings" from "Additional Home Battery Savings" and "Double Storage Additional Savings". Every number is computed directly by the engine. Monotonicity guaranteed: 20 kWh <= 10 kWh <= 0 kWh <= baseline across all presets. Included in the printable shift card and JSON export.
 - **Bill vs Carbon Pareto Frontier Explorer**: sweeps the carbon weight (lambda, $/kg CO2) across 5 settings chosen to span the schedule crossover thresholds found by a fine engine sweep (0.00 Bill-First, 0.25 Cost-Leaning, 0.60 Balanced, 0.70 Carbon-Leaning, 2.50 Carbon-First), running the deterministic optimizer live at each setting on the active scenario, tariff sliders, battery capacity, and schedule source. Renders a pure-DOM SVG scatter/curve chart plotting Daily Bill ($) vs Daily Carbon (kg CO2) with the active operating point highlighted, 5 clickable >=44x44px preset buttons that instantly set the carbon weight slider and re-optimize, and a summary table with exact daily bill, daily carbon, bill savings vs baseline, carbon reduction vs baseline, and the marginal abatement cost ($/tonne CO2 avoided when moving from Bill-First to each lower-carbon point). Co-benefit points (carbon drops with zero extra bill cost) are honestly labeled "Co-benefit (saves money & carbon)" with $0/t. Points whose schedule is byte-identical to an earlier weight are honestly labeled with the duplicate weight and render with reduced opacity, because the optimizer genuinely has only a few distinct schedule outcomes per preset across the whole lambda range. Included in the printable shift card and JSON export.
 - **Winter Peak-Demand & Grid-Event Resilience Simulator**: stress-tests the optimized schedule against 4 deterministic 4-hour winter grid-emergency scenarios (Peak Demand Alert 17:00-21:00, Extreme Cold Snap 06:00-10:00, Transformer Brownout Cap 18:00-22:00 with a hard 3.0 kW import ceiling, Winter Evening Ramp 16:00-20:00). Compares Baseline Unshifted Load, WattWindow Shifted Load, and Shifted + Battery Reserve on exact kW peak clipping, grid-stress kWh shed, bill surge avoided ($), and CO2 avoided (kg). All three strategies plan on the base tariff (the event is a surprise); only the reserve strategy's battery knows the event window and holds capacity for it. Renders a pure-DOM SVG line chart with the event window shaded, 4 clickable >=44x44px scenario buttons, and a comparison table with exact metrics and deltas. Includes honest disclosure that modeled grid events are deterministic planning scenarios, not predictions. A compact 1-line resilience summary is included on the printable shift card.
+- **Grid Shock and Outage Comparator** (new in v11): re-runs the real optimizer on the active day for 3 grid shocks, side by side with the normal day: Grid Flex Alert (16:00-20:00 price doubled), Heavy Cloud Cover (solar down 60%), and Evening Grid Outage (17:00-21:00 blackout with the home islanded on its battery). Each card shows naive vs re-planned bill, savings protected, peak grid energy and power shaved, and carbon change. The outage card shows how long the critical load stays on and when the battery runs empty. A 24-hour chart shows what the plan moves, and one click previews the shock schedule without changing your plan. See the section below for the assumptions.
 - **Forecast Uncertainty & Error-Budget Sensitivity Panel**: answers "How robust is the ML-planned schedule when the forecast is wrong?" Applies deterministic +/-10% / +/-20% perturbations to the on-device Ridge forecaster's solar and carbon predictions across 5 error levels (-20%, -10%, Base, +10%, +20%). At each level the deterministic optimizer re-plans on the perturbed forecast, then the plan is evaluated on the same realized actuals. The sweep is evaluated at the user's carbon weight when forecast error actually changes schedule decisions there; at the default bill-only weight (lambda = 0), where forecast error cannot move any placement decision, it is evaluated at a disclosed balanced carbon weight (0.55 or 0.70 $/kg, verified non-flat on all 4 presets) and the panel, CSV export, JSON report, and print card all state the exact evaluated weight. In v10.1, when the reference base forecast level itself leaves an appliance unscheduled, an explicit note surfaces in the panel and print line so deltas vs base are transparently interpreted against a degraded reference. Renders a pure-DOM SVG dual-axis line chart plotting daily bill ($) and daily carbon (kg CO2) across the error spectrum with the base forecast highlighted, 5 clickable >=44x44px error-level buttons, and a summary table with exact bill, carbon, peak import, constraint violation counts, and deltas vs the base forecast. Includes OWASP-safe CSV export with formula-injection neutralization (cells starting with =, +, -, @ are single-quote prefixed) and a 1-line sensitivity summary on the printable shift card. Every number is computed live by the engine.
 - **CSV + JSON export**: 19-column schedule CSV, 6-row summary CSV, full JSON report with a comparison section (on-peak kWh shifted, bill and carbon savings) plus the full storage attribution breakdown
 - **Zero-backend shareable plan link**: "Copy Plan Link" button encodes the active preset, tariff sliders, carbon weight, and schedule source into a compact validated `#home=...` URL hash. Strict key whitelist, range clamping, zero prototype pollution, graceful silent dismissal of malformed hashes. Recipients open the link and see the exact same plan.
@@ -51,7 +52,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 index.html              Single page, semantic HTML, zero external references
 styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts, @media print shift card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v15-static cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v16-static cache prefix only)
 share.js                Zero-backend shareable plan link (#home= hash encode/decode + Copy button)
 print-card.js           Printable refrigerator shift card (pure model + @media print rendering)
 .nojekyll               0-byte file for GitHub Pages ES module support
@@ -68,17 +69,19 @@ src/
     pareto.js           5-weight crossover-spanning Bill vs Carbon Pareto frontier sweep with marginal abatement cost
     resilience.js       4-scenario grid-event resilience simulator (3-strategy comparison)
     sensitivity.js      5-level forecast uncertainty sensitivity sweep with disclosed evaluated weight and OWASP-safe CSV export
+    shocks.js           Grid shock comparator: re-plans the active day for 3 grid shocks, with blackout battery islanding
 tests/
   engine.test.mjs       Presets, constraints, energy balance, battery, EV, windows, SoC trajectory
   determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
   verdict.test.mjs      Verdict formatter: all presets, slider/drag states, zero NaN/undefined
   contrast.test.mjs     WCAG contrast ratios: all text pairs >= 4.5:1, border pairs >= 3.0:1, both themes
-  sw.test.mjs           Service worker contract: scoped v15 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
+  sw.test.mjs           Service worker contract: scoped v16 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
   share-print.test.mjs  Plan hash round-trip, hostile hash rejection, print card accuracy, zero src/ diff
-  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v15 contract, core engine zero-diff
-  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v15 contract, core engine zero-diff
-  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity + WCAG AA contrast (R4 regression), SW v15 contract, UI hygiene, core engine zero-diff
-  sensitivity.test.mjs  5-level forecast uncertainty sensitivity: perturbed-forecast planning, actuals evaluation, delta math, determinism, OWASP CSV neutralization, disclosed balanced-weight evaluation, SW v15 contract, UI hygiene, core engine zero-diff
+  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v16 contract, core engine zero-diff
+  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v16 contract, core engine zero-diff
+  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity + WCAG AA contrast (R4 regression), SW v16 contract, UI hygiene, core engine zero-diff
+  sensitivity.test.mjs  5-level forecast uncertainty sensitivity: perturbed-forecast planning, actuals evaluation, delta math, determinism, OWASP CSV neutralization, disclosed balanced-weight evaluation, SW v16 contract, UI hygiene, core engine zero-diff
+  shocks.test.mjs       Grid shocks: film-number parity, monotonicity, hourly blackout energy balance, survival bounds, non-mutation, published-table accuracy
   copy-accuracy.test.mjs  Submitted-copy numerical accuracy: README/DEVPOST shifting-share figures recomputed live from the engine (P0-1 regression)
   preset-freshness.test.mjs  Preset-switch state freshness: selectPreset clears placements, 0 phantom violations (P1-1 regression)
 scripts/
@@ -292,6 +295,65 @@ The simulator renders a pure-DOM SVG line chart (zero `innerHTML`, pure `createE
 
 **Honest disclosure**: modeled grid events are deterministic planning scenarios, not predictions. Surge pricing and carbon intensity are illustrative emergency values. Actual utility events vary. The simulator also honestly shows edge cases where bill-optimized scheduling can increase grid stress during unexpected events (for example, the EV road-trip preset schedules charging at hour 6, the cheapest rate, which falls inside the cold snap event window).
 
+## Grid Shock and Outage Comparator
+
+This panel answers "what happens to my bill and my battery when the grid has a bad day, and what should I change?" It uses whatever day is active: preset, price sliders and carbon weight. The optimizer re-plans the day for each event.
+
+It differs from the resilience simulator above. There the event is a surprise and the schedule stays put. Here you hear about the event before the day starts, so the plan can change.
+
+| Event | What changes |
+|---|---|
+| Normal Day | Nothing |
+| Grid Flex Alert | Import price doubles from 16:00 to 20:00 |
+| Heavy Cloud Cover | Every solar hour drops by 60% |
+| Evening Grid Outage | Grid import and export are zero from 17:00 to 21:00 |
+
+Results at the default prices and carbon weight. "Naive" is the unshifted evening routine under the same event. The shaved column covers 16:00 to 21:00. A test recomputes both tables from the engine.
+
+| Preset | Event | Naive bill | Re-planned bill | Savings protected | Evening grid draw shaved | Carbon vs naive |
+|---|---|---|---|---|---|---|
+| Winter Peak Weekday | Normal Day | $12.46 | $4.19 | $8.27 | 29.91 kWh / 13.10 kW | -7.39 kg |
+| Winter Peak Weekday | Grid Flex Alert | $19.60 | $4.19 | $15.41 | 29.91 kWh / 13.10 kW | -7.39 kg |
+| Winter Peak Weekday | Heavy Cloud Cover | $14.35 | $5.00 | $9.35 | 34.57 kWh / 13.10 kW | -8.72 kg |
+| Winter Peak Weekday | Evening Grid Outage | $5.96 | $4.26 | $1.71 | 29.91 kWh cut off, now 0.00 | -1.91 kg |
+| Summer Heatwave Peak | Normal Day | $12.40 | $2.94 | $9.46 | 28.11 kWh / 13.10 kW | -9.85 kg |
+| Summer Heatwave Peak | Grid Flex Alert | $20.19 | $2.94 | $17.25 | 28.11 kWh / 13.10 kW | -9.85 kg |
+| Summer Heatwave Peak | Heavy Cloud Cover | $14.31 | $3.81 | $10.50 | 30.85 kWh / 13.10 kW | -10.93 kg |
+| Summer Heatwave Peak | Evening Grid Outage | $4.21 | $3.07 | $1.15 | 28.11 kWh cut off, now 0.00 | -1.18 kg |
+| EV Road-Trip Night | Normal Day | $14.03 | $5.98 | $8.05 | 30.01 kWh / 13.10 kW | -7.57 kg |
+| EV Road-Trip Night | Grid Flex Alert | $21.20 | $5.98 | $15.22 | 30.01 kWh / 13.10 kW | -7.57 kg |
+| EV Road-Trip Night | Heavy Cloud Cover | $15.94 | $7.14 | $8.81 | 34.76 kWh / 13.10 kW | -8.16 kg |
+| EV Road-Trip Night | Evening Grid Outage | $7.32 | $6.08 | $1.24 | 30.01 kWh cut off, now 0.00 | -1.82 kg |
+| Cloudy Low-Solar Day | Normal Day | $14.21 | $5.32 | $8.89 | 34.98 kWh / 13.10 kW | -8.77 kg |
+| Cloudy Low-Solar Day | Grid Flex Alert | $22.42 | $5.32 | $17.10 | 34.98 kWh / 13.10 kW | -8.77 kg |
+| Cloudy Low-Solar Day | Heavy Cloud Cover | $14.75 | $5.82 | $8.93 | 35.28 kWh / 13.10 kW | -8.82 kg |
+| Cloudy Low-Solar Day | Evening Grid Outage | $7.48 | $5.32 | $2.16 | 34.98 kWh cut off, now 0.00 | -2.81 kg |
+
+| Preset | Critical load on, naive | Critical load on, re-planned (of 4 h) | Re-planned battery at 17:00 | Re-planned battery at 21:00 |
+|---|---|---|---|---|
+| Winter Peak Weekday | 1 h 45 min, empty at 18:45 | 4 h | 8.21 kWh | 6.52 kWh |
+| Summer Heatwave Peak | 2 h, empty at 19:00 | 4 h | 9.68 kWh | 8.95 kWh |
+| EV Road-Trip Night | 1 h 44 min, empty at 18:44 | 4 h | 4.16 kWh | 2.47 kWh |
+| Cloudy Low-Solar Day | 45 min, empty at 17:45 | 4 h | 1.69 kWh | 0.00 kWh |
+
+How the outage is modeled:
+
+- **Critical load** is the app's always-on 0.4 kW base load. The panel also shows how long the same battery charge would run 1.5 kW and 3.0 kW, including the time it runs empty.
+- **The battery** supplies at most 5 kW, counts discharge losses, and starts from its real charge at 17:00. An hour splits at the minute the battery runs dry.
+- **The re-plan** bars flexible loads from the dark hours and uses a very high planning-only price there, so the optimizer saves battery for them. Bills always use the real tariff.
+- **The naive bill is like for like.** Appliance energy the blackout blocked is bought back after 21:00 at the normal price. The EV restarts only in its allowed hours, and early-morning hours wrap within the same 24-hour day.
+
+What it honestly shows:
+
+- For a flex alert, nothing needs to move on any preset. The normal plan already avoids the expensive window.
+- The outage plan can cost a little more than keeping the normal plan: $0.07 on Winter Peak Weekday, in return for 6.52 kWh left at 21:00 instead of 4.62.
+- On Cloudy Low-Solar Day the critical load lasts all 4 hours, but the battery is empty when the grid returns.
+- Above a zero carbon weight, a re-plan can cost a little more to cut CO2. The card states both changes, and says to keep the current plan when the re-plan is worse on both.
+- If the sliders make evenings cheaper than nights, naive can win. The card then reads "Extra cost vs naive".
+- At high carbon weights the greedy scheduler can leave the pool pump out. The card names the missing load, because the bill then looks lower than it should.
+
+These are deterministic what-if scenarios, not predictions. Each displayed figure is rounded on its own. The panel is screen only, so the one-page printed shift card is unchanged.
+
 ## Forecast Uncertainty & Error-Budget Sensitivity Panel
 
 The sensitivity panel answers the honest-AI question: "How robust is the ML-planned schedule when the forecast is wrong?" It applies deterministic perturbations to the on-device Ridge forecaster's solar and carbon predictions across 5 error levels:
@@ -325,15 +387,15 @@ The panel renders a pure-DOM SVG dual-axis line chart (zero `innerHTML`, pure `c
 ## Development
 
 ```
-npm test        # run 1143 deterministic tests (node --test, zero dependencies)
-npm run check   # 51 static checks: syntax, external URLs, Math.random, dashes, paths
+npm test        # run 1189 deterministic tests (node --test, zero dependencies)
+npm run check   # 54 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
 ## AI disclosure
 
 Per the 12 Days of AI rules (rule 2), significant AI use is disclosed here:
 
-- **AI coding assistants** were used for brainstorming, coding, research, and documentation throughout development.
+- AI coding tools wrote most of the code and tests under Aariv's direction. They were also used for brainstorming, research, and documentation.
 - **The optimizer core is deterministic**, not machine learning. It is a greedy scheduler with improvement passes, fully explainable, zero model claims.
 - **The ML forecaster is a real on-device model**: Ridge Regression trained in-browser on seeded synthetic data. Inference runs locally with no network calls. It is honestly labeled as trained on synthetic educational telemetry. Held-out metrics use recursive 24-hour rollout matching the deployment regime.
 

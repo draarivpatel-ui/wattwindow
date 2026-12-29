@@ -1,8 +1,8 @@
-// WattWindow service worker. Scoped cache: wattwindow-v15 prefix only.
+// WattWindow service worker. Scoped cache: wattwindow-v16 prefix only.
 // Never deletes unrelated caches on shared origins.
 
 const CACHE_PREFIX = 'wattwindow-';
-const CACHE_NAME = CACHE_PREFIX + 'v15-static';
+const CACHE_NAME = CACHE_PREFIX + 'v16-static';
 
 const STATIC_ASSETS = [
   './',
@@ -20,6 +20,7 @@ const STATIC_ASSETS = [
   './src/engine/pareto.js',
   './src/engine/resilience.js',
   './src/engine/sensitivity.js',
+  './src/engine/shocks.js',
   './share.js',
   './print-card.js',
 ];

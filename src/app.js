@@ -30,6 +30,17 @@ import {
   buildResilienceSummaryRows,
 } from './engine/resilience.js';
 import {
+  DEFAULT_SHOCK,
+  computeShockComparison,
+  describeReplan,
+  describeSurvival,
+  formatClock,
+  formatDuration,
+  formatMoney,
+  formatRunHours,
+  formatSigned,
+} from './engine/shocks.js';
+import {
   SENSITIVITY_LEVELS,
   SENSITIVITY_LEVEL_ORDER,
   DEFAULT_SENSITIVITY_LEVEL,
@@ -67,6 +78,9 @@ const state = {
   resilienceScenarioId: DEFAULT_RESILIENCE_SCENARIO,
   resilienceResult: null, // from computeResilienceComparison
   sensitivityResult: null, // from computeSensitivitySweep
+  shockResult: null, // from computeShockComparison
+  shockId: DEFAULT_SHOCK, // event shown in the shock chart
+  shockInspect: false, // whether the shock schedule preview is open
   hash: '',
   demoStep: -1, // -1 = demo not active
   theme: 'light',
@@ -272,6 +286,10 @@ function recomputeAll() {
   // Resilience simulator: compare 3 strategies against the selected grid event
   state.resilienceResult = computeResilienceComparison(state.dataset, state.resilienceScenarioId);
 
+  // Grid shocks: re-plan the active day for 3 grid events. Reads the user's
+  // placements for comparison and never writes them.
+  state.shockResult = computeShockComparison(state.dataset, state.placements);
+
   // Forecast uncertainty sensitivity: sweep +/-20% forecast error on the ML
   // forecast. Uses disclosed weight selection: evaluated at the user's
   // carbon weight when forecast error actually changes schedule decisions
@@ -292,6 +310,7 @@ function recomputeAll() {
   renderAttributionComparator();
   renderParetoExplorer();
   renderResilienceSimulator();
+  renderShockComparator();
   renderSensitivityPanel();
   renderMLMetrics();
   renderHash();
@@ -1866,6 +1885,368 @@ function renderResilienceSimulator() {
 }
 
 // ---------------------------------------------------------------------------
+// Grid Shock and Outage Comparator
+// ---------------------------------------------------------------------------
+// Reads state.shockResult and draws only this panel. Choosing a shock or
+// opening its schedule never touches state.placements, state.dataset or the
+// reproducibility hash.
+const shockNarrow = window.matchMedia('(max-width: 640px)');
+
+function renderShockComparator() {
+  const cardsEl = $('shock-cards');
+  const buttonsEl = $('shock-buttons');
+  if (!cardsEl || !buttonsEl || !state.shockResult) return;
+
+  // Buttons are rebuilt below, so remember which one had keyboard focus.
+  const focused = document.activeElement ? document.activeElement.getAttribute('data-shock-key') : null;
+
+  const { events, disclosure } = state.shockResult;
+  const selected = events.find((e) => e.id === state.shockId);
+  const maxBill = Math.max(...events.map((e) => Math.max(e.naive.billUSD, e.replan.billUSD)), 0.01);
+
+  cardsEl.innerHTML = '';
+  for (const event of events) cardsEl.appendChild(buildShockCard(event, maxBill));
+
+  buttonsEl.innerHTML = '';
+  for (const event of events) {
+    const active = event.id === state.shockId;
+    const btn = el('button', {
+      type: 'button',
+      className: 'shock-btn' + (active ? ' active' : ''),
+      'data-shock': event.id,
+      'data-shock-key': 'select-' + event.id,
+      'aria-pressed': String(active),
+      textContent: event.name,
+    });
+    btn.addEventListener('click', () => {
+      state.shockId = event.id;
+      renderShockComparator();
+    });
+    buttonsEl.appendChild(btn);
+  }
+
+  renderShockChart(selected);
+  renderShockSurvival(selected);
+  renderShockSchedule(selected);
+  $('shock-disclosure').textContent = disclosure;
+
+  if (focused) {
+    const again = document.querySelector('[data-shock-key="' + focused + '"]');
+    if (again) again.focus({ preventScroll: true });
+  }
+}
+
+function buildShockCard(event, maxBill) {
+  const bar = (label, value, tone) =>
+    el('div', { className: 'shock-bar-row' }, [
+      el('span', { className: 'shock-bar-label', textContent: label }),
+      el('span', { className: 'shock-bar-track' }, [
+        el('span', {
+          className: 'shock-bar-fill ' + tone,
+          style: 'width:' + ((Math.max(0, value) / maxBill) * 100).toFixed(2) + '%',
+        }),
+      ]),
+      el('span', { className: 'shock-bar-value', textContent: formatMoney(value) }),
+    ]);
+
+  // Unusual slider prices (evening cheaper than night) can make naive cheaper.
+  const worse = event.savingsProtectedUSD <= -0.005;
+  const metrics = [
+    [worse ? 'Extra cost vs naive' : 'Savings protected', formatMoney(Math.abs(event.savingsProtectedUSD)), 'savings'],
+  ];
+  if (event.gridDown) {
+    const dark = (o) => (o.blockedKWh + o.criticalUnservedKWh).toFixed(2);
+    metrics.push(
+      ['Load cut off, naive', dark(event.naive.outage) + ' kWh', 'dark-naive'],
+      ['Load cut off, re-planned', dark(event.replan.outage) + ' kWh', 'dark-replan'],
+      ['Critical load on, naive', formatDuration(event.naive.outage.survivalHours) + ' of ' + formatDuration(event.naive.outage.outageHours), 'survival-naive'],
+      ['Critical load on, re-planned', formatDuration(event.replan.outage.survivalHours) + ' of ' + formatDuration(event.replan.outage.outageHours), 'survival-replan']
+    );
+  } else {
+    metrics.push(
+      ['Peak grid energy shaved', event.peakShavedKWh.toFixed(2) + ' kWh', 'shaved-kwh'],
+      ['Peak grid power shaved', event.peakShavedKW.toFixed(2) + ' kW', 'shaved-kw'],
+      ['Solar used at home', event.replan.solarUsedKWh.toFixed(2) + ' kWh', 'solar']
+    );
+  }
+  metrics.push(['Carbon vs naive', formatSigned(event.carbonDeltaKG, 'kg CO2'), 'carbon']);
+
+  const list = el('dl', { className: 'shock-metrics' + (worse ? ' worse' : '') });
+  for (const [label, value, key] of metrics) {
+    list.appendChild(
+      el('div', { className: 'shock-metric' }, [
+        el('dt', { textContent: label }),
+        el('dd', { 'data-metric': key, textContent: value }),
+      ])
+    );
+  }
+
+  const open = state.shockInspect && event.id === state.shockId;
+  const inspect = el('button', {
+    type: 'button',
+    className: 'btn btn-secondary shock-inspect',
+    'data-shock': event.id,
+    'data-shock-key': 'inspect-' + event.id,
+    'aria-expanded': String(open),
+    'aria-controls': 'shock-schedule',
+    'aria-label': (open ? 'Hide' : 'Inspect') + ' schedule for ' + event.name,
+    textContent: open ? 'Hide Schedule' : event.id === 'normal' ? 'Inspect Schedule' : 'Inspect Shock Schedule',
+  });
+  inspect.addEventListener('click', () => {
+    state.shockInspect = !open;
+    state.shockId = event.id;
+    renderShockComparator();
+    if (state.shockInspect) $('shock-schedule').scrollIntoView({ block: 'nearest' });
+  });
+
+  return el('article', { className: 'shock-card' + (event.id === state.shockId ? ' active' : ''), 'data-shock-card': event.id }, [
+    el('h3', { textContent: event.name }),
+    bar('Naive', event.naive.billUSD, 'naive'),
+    bar('Re-planned', event.replan.billUSD, 'replan'),
+    list,
+    el('p', { className: 'shock-note', textContent: event.summary + ' ' + describeReplan(event) }),
+    event.unscheduled.length
+      ? el('p', {
+          className: 'shock-warning',
+          textContent: 'Not scheduled at this carbon weight: ' + event.unscheduled.join(', ') + '. This bill leaves that energy out.',
+        })
+      : null,
+    inspect,
+  ]);
+}
+
+// Two lanes on one 24-hour axis: load the plan moves (vs naive) and the signal
+// that makes this event different (price, solar or battery charge).
+function renderShockChart(event) {
+  const svg = $('shock-chart');
+  svg.innerHTML = '';
+  const narrow = shockNarrow.matches;
+  const W = narrow ? 360 : 960;
+  const H = 330;
+  const font = narrow ? 11 : 12;
+  const padL = narrow ? 34 : 48;
+  const padR = 8;
+  const colW = (W - padL - padR) / 24;
+  const x = (h) => padL + h * colW;
+  svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+
+  const text = (tx, ty, value, attrs = {}) => {
+    const t = svgEl('text', { x: tx, y: ty, 'font-size': font, fill: 'var(--text-secondary)', ...attrs });
+    t.textContent = value;
+    svg.appendChild(t);
+  };
+  const line = (x1, y1, x2, y2, attrs = {}) =>
+    svg.appendChild(svgEl('line', { x1, y1, x2, y2, stroke: 'var(--border)', 'stroke-width': 1, ...attrs }));
+
+  if (event.startHour !== null) {
+    svg.appendChild(
+      svgEl('rect', {
+        x: x(event.startHour),
+        y: 26,
+        width: (event.endHour - event.startHour) * colW,
+        height: 276,
+        fill: 'var(--peak-zone)',
+        stroke: 'var(--peak-zone-border)',
+      })
+    );
+  }
+
+  // Lane 1: load added or removed each hour.
+  const top = 34;
+  const laneH = 132;
+  const up = Math.max(0.5, ...event.loadShiftKW);
+  const down = Math.max(0.5, ...event.loadShiftKW.map((v) => -v));
+  const perKW = laneH / (up + down);
+  const zero = top + up * perKW;
+  text(padL, 16, narrow ? 'Load moved vs naive (kW)' : 'Load moved by the plan, compared with naive (kW)', { 'font-weight': 700, fill: 'var(--text)' });
+  text(padL - 5, top + 8, '+' + up.toFixed(1), { 'text-anchor': 'end' });
+  text(padL - 5, top + laneH, '-' + down.toFixed(1), { 'text-anchor': 'end' });
+  event.loadShiftKW.forEach((v, h) => {
+    if (Math.abs(v) < 1e-6) return;
+    svg.appendChild(
+      svgEl('rect', {
+        class: 'shock-shift-bar',
+        x: x(h) + 1,
+        y: v > 0 ? zero - v * perKW : zero,
+        width: colW - 2,
+        height: Math.abs(v) * perKW,
+        fill: v > 0 ? 'var(--accent)' : 'var(--danger)',
+      })
+    );
+  });
+  line(padL, zero, W - padR, zero);
+
+  // Lane 2: what changed on the day.
+  const top2 = 206;
+  const lane2H = 92;
+  const step = (values) => values.map((v, h) => [[h, v], [h + 1, v]]).flat();
+  const battery = (house) => {
+    const cap = state.dataset.battery.capacityKWh;
+    const points = [[0, (state.dataset.battery.initialSocPct / 100) * cap]];
+    for (const r of house.rows) {
+      const empty = house.outage.emptyAt;
+      if (empty !== null && empty > r.hour && empty < r.hour + 1) points.push([empty, 0]);
+      points.push([r.hour + 1, (r.batterySocPct / 100) * cap]);
+    }
+    return points;
+  };
+  let title;
+  let series;
+  if (event.gridDown) {
+    title = 'Battery charge (kWh)';
+    series = [
+      { name: 'naive', color: 'var(--danger)', points: battery(event.naive), dash: '5 3' },
+      { name: 're-planned', color: 'var(--success)', points: battery(event.replan) },
+    ];
+  } else if (event.id === 'heavy_cloud') {
+    title = 'Solar (kW)';
+    series = [
+      { name: 'normal', color: 'var(--text-muted)', points: step(event.normalSolar), dash: '5 3' },
+      { name: 'cloudy', color: 'var(--warning)', points: step(event.solar) },
+    ];
+  } else {
+    title = 'Grid price ($/kWh)';
+    series = [{ name: 'normal', color: 'var(--text-muted)', points: step(event.normalTariff), dash: event.id === 'normal' ? '' : '5 3' }];
+    if (event.id !== 'normal') series.push({ name: 'flex alert', color: 'var(--danger)', points: step(event.tariff) });
+  }
+  const max2 = Math.max(0.01, ...series.flatMap((s) => s.points.map((p) => p[1])));
+  const y2 = (v) => top2 + lane2H - (v / max2) * lane2H;
+  text(padL, top2 - 10, title, { 'font-weight': 700, fill: 'var(--text)' });
+  series.forEach((s, i) => {
+    const lx = narrow ? 180 + i * 72 : 260 + i * 110;
+    line(lx, top2 - 14, lx + 14, top2 - 14, { stroke: s.color, 'stroke-width': 3, 'stroke-dasharray': s.dash || 'none' });
+    text(lx + 18, top2 - 10, s.name);
+  });
+  text(padL - 5, top2 + 8, max2.toFixed(max2 < 1 ? 2 : 1), { 'text-anchor': 'end' });
+  text(padL - 5, top2 + lane2H, '0', { 'text-anchor': 'end' });
+  for (const s of series) {
+    svg.appendChild(
+      svgEl('polyline', {
+        points: s.points.map(([h, v]) => x(h).toFixed(1) + ',' + y2(v).toFixed(1)).join(' '),
+        fill: 'none',
+        stroke: s.color,
+        'stroke-width': 2.5,
+        'stroke-dasharray': s.dash || 'none',
+        'stroke-linejoin': 'round',
+      })
+    );
+  }
+  line(padL, top2 + lane2H, W - padR, top2 + lane2H);
+
+  const every = narrow ? 6 : 3;
+  for (let h = 0; h <= 24; h += every) {
+    text(x(h), H - 12, String(h).padStart(2, '0') + ':00', {
+      'text-anchor': h === 0 ? 'start' : h === 24 ? 'end' : 'middle',
+    });
+  }
+
+  const movedKWh = event.loadShiftKW.reduce((a, v) => a + Math.max(0, v), 0);
+  svg.setAttribute(
+    'aria-label',
+    event.name + ': the plan moves ' + movedKWh.toFixed(2) + ' kWh of load to other hours compared with naive. Second lane shows ' +
+      title.toLowerCase() + ' over 24 hours.'
+  );
+}
+
+function renderShockSurvival(event) {
+  const box = $('shock-survival');
+  box.innerHTML = '';
+  box.hidden = !event.gridDown;
+  if (!event.gridDown) return;
+
+  const { naive, keep, replan } = event;
+  const end = formatClock(event.endHour);
+  const house = (label, o) =>
+    el('p', {}, [
+      el('strong', { textContent: label + ' ' }),
+      describeSurvival(o) + ' ' + o.socEndKWh.toFixed(2) + ' kWh left at ' + end + '.',
+    ]);
+  box.appendChild(el('h3', { textContent: 'Does the battery last?' }));
+  box.appendChild(house('Naive evening, loads left on:', naive.outage));
+  box.appendChild(house('Your current plan, no warning:', keep.outage));
+  box.appendChild(house('Re-planned with warning:', replan.outage));
+
+  const start = replan.outage.socStartKWh.toFixed(2);
+  const list = el('ul', { className: 'shock-loads' });
+  for (const s of event.survivalByLoad) {
+    const pct = Math.min(100, (s.survivalHours / s.outageHours) * 100);
+    const outcome = s.survives
+      ? 'lasts all ' + formatDuration(s.outageHours) +
+        (s.hoursLeftAfter * 60 >= 1 ? ', ' + formatDuration(s.hoursLeftAfter) + ' to spare' : ', then empty')
+      : 'empty at ' + formatClock(s.emptyAt) + ', after ' + formatDuration(s.survivalHours);
+    list.appendChild(
+      el('li', { 'data-load': String(s.criticalKW) }, [
+        el('span', { className: 'shock-load-kw', textContent: s.criticalKW.toFixed(1) + ' kW' }),
+        el('span', { className: 'shock-bar-track' }, [
+          el('span', { className: 'shock-bar-fill ' + (s.survives ? 'replan' : 'naive'), style: 'width:' + pct.toFixed(2) + '%' }),
+        ]),
+        el('span', { textContent: outcome }),
+      ])
+    );
+  }
+  box.appendChild(
+    el('p', { textContent: 'The re-planned home enters the blackout with ' + start + ' kWh stored. If it keeps running a steady load of:' })
+  );
+  box.appendChild(list);
+}
+
+function renderShockSchedule(event) {
+  const box = $('shock-schedule');
+  box.innerHTML = '';
+  box.hidden = !state.shockInspect;
+  if (!state.shockInspect) return;
+
+  box.appendChild(el('h3', { textContent: event.name + ' schedule' }));
+
+  const cells = (values, max, color, current) => {
+    const strip = el('div', { className: 'shock-cells', 'aria-hidden': 'true' });
+    values.forEach((v, h) => {
+      const dark = event.gridDown && h >= event.startHour && h < event.endHour;
+      const was = current && current[h] > 1e-6;
+      const cell = el('span', { className: 'shock-cell' + (dark ? ' dark' : '') + (was ? ' was' : '') });
+      if (v > 1e-6) {
+        cell.appendChild(
+          el('span', { style: 'background:' + color + ';height:' + Math.min(100, (v / max) * 100).toFixed(1) + '%' })
+        );
+      }
+      strip.appendChild(cell);
+    });
+    return strip;
+  };
+  const row = (name, detail, strip) =>
+    el('div', { className: 'shock-schedule-row' }, [
+      el('div', { className: 'shock-schedule-name' }, [el('strong', { textContent: name }), el('span', { textContent: detail })]),
+      strip,
+    ]);
+
+  for (const app of state.dataset.appliances) {
+    const next = event.placements[app.id];
+    const now = event.currentPlacements[app.id];
+    const moved = next.some((v, h) => Math.abs(v - now[h]) > 1e-6);
+    const detail = moved
+      ? formatRunHours(next) + ' (now ' + formatRunHours(now) + ')'
+      : formatRunHours(next) + ' (no change)';
+    box.appendChild(row(app.name, detail, cells(next, app.type === 'splittable' ? app.maxKW : app.powerKW, app.color, now)));
+  }
+  const rows = event.replan.rows;
+  const importMax = Math.max(0.5, ...rows.map((r) => r.gridImportKW));
+  const imported = rows.reduce((a, r) => a + r.gridImportKW, 0);
+  box.appendChild(
+    row('Battery', rows[23].batterySocPct.toFixed(0) + '% at midnight', cells(rows.map((r) => r.batterySocPct), 100, 'var(--battery)'))
+  );
+  box.appendChild(row('Grid import', imported.toFixed(2) + ' kWh', cells(rows.map((r) => r.gridImportKW), importMax, 'var(--import)')));
+  box.appendChild(
+    el('div', { className: 'shock-hours', 'aria-hidden': 'true' }, ['00:00', '06:00', '12:00', '18:00'].map((t) => el('span', { textContent: t })))
+  );
+  box.appendChild(
+    el('p', { className: 'shock-preview-note' }, [
+      'Preview only. Your plan above has not changed. Dashed cells show when each load runs now. Hash ',
+      el('code', { textContent: event.hash }),
+    ])
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Forecast Uncertainty & Error-Budget Sensitivity Panel
 // ---------------------------------------------------------------------------
 function renderSensitivityPanel() {
@@ -2300,6 +2681,9 @@ function renderHash() {
 // Event wiring
 // ---------------------------------------------------------------------------
 function wireEvents() {
+  // The shock chart uses a narrower drawing on phones
+  shockNarrow.addEventListener('change', renderShockComparator);
+
   // Theme toggle
   $('theme-toggle').addEventListener('click', () => {
     state.theme = state.theme === 'dark' ? 'light' : 'dark';

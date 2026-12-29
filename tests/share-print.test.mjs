@@ -38,11 +38,12 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // negative-delta display fixes, the v10 preset-switch placements reset, the
 // disclosed balanced-weight sensitivity evaluation, the crossover-
 // spanning Pareto grid rendering, and the v10.1 P3-1 base-unscheduled
-// disclosure note in the sensitivity panel).
+// disclosure note in the sensitivity panel). app.js was re-pinned for v11
+// (Grid Shock and Outage Comparator wiring); engine files are unchanged.
 // ---------------------------------------------------------------------------
 
 const PINNED_HASHES = {
-  'src/app.js': '28f20a00050b49422a568a28ddc00bc6f8be3ef1f2c896f6e3a9291694d15b42',
+  'src/app.js': '53e60a794021bf72bb838d4890788387857a46d38d1de091f871caf51e0abaf4',
   'src/engine/constraints.js': '499514aff5fac0245a61fad86387141a7d1c8456830b0ffb0f10e6ad91492da6',
   'src/engine/export.js': 'aabf21c6044933fc03ec250a3be6a5af47b317baf0842c69279a6e9fe8fe8fc5',
   'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',

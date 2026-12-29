@@ -983,6 +983,236 @@ body {
   font-style: italic;
 }
 
+/* Grid Shock and Outage Comparator */
+.shock-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+.shock-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+.shock-card.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.shock-card h3,
+.shock-survival h3,
+.shock-schedule h3 {
+  font-size: 1rem;
+  line-height: 1.3;
+}
+.shock-card h3 {
+  margin-bottom: 10px;
+}
+.shock-bar-row {
+  display: grid;
+  grid-template-columns: 76px 1fr 56px;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+.shock-bar-value {
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.shock-bar-track {
+  height: 10px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--bg-sunken);
+}
+.shock-bar-fill {
+  display: block;
+  height: 100%;
+}
+.shock-bar-fill.naive {
+  background: var(--danger);
+}
+.shock-bar-fill.replan {
+  background: var(--success);
+}
+.shock-metrics {
+  margin: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.shock-metric {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 0.8rem;
+  line-height: 1.35;
+}
+.shock-metric dt {
+  color: var(--text-secondary);
+}
+.shock-metric dd {
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.shock-metric:first-child {
+  font-size: 0.95rem;
+}
+.shock-metric:first-child dd {
+  color: var(--success);
+  font-weight: 800;
+}
+.shock-metrics.worse .shock-metric:first-child dd {
+  color: var(--warning);
+}
+.shock-note,
+.shock-warning {
+  margin-bottom: 12px;
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+.shock-warning {
+  color: var(--warning);
+}
+.shock-inspect {
+  margin-top: auto;
+  min-height: 44px;
+}
+.shock-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 20px 0 12px;
+}
+.shock-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+}
+.shock-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.shock-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.shock-btn:focus-visible,
+.shock-inspect:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.shock-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.shock-survival,
+.shock-schedule {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+.shock-survival p {
+  margin-top: 6px;
+}
+.shock-loads {
+  margin-top: 6px;
+  list-style: none;
+}
+.shock-loads li {
+  display: grid;
+  grid-template-columns: 52px minmax(60px, 220px) 1fr;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+.shock-load-kw {
+  font-weight: 700;
+}
+.shock-schedule-row {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 8px;
+}
+.shock-schedule-name {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+.shock-schedule-name span {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+.shock-cells {
+  display: grid;
+  grid-template-columns: repeat(24, 1fr);
+  gap: 1px;
+}
+.shock-cell {
+  display: flex;
+  align-items: flex-end;
+  height: 26px;
+  background: var(--bg-sunken);
+}
+.shock-cell > span {
+  width: 100%;
+}
+.shock-cell.dark {
+  background: var(--danger-bg);
+}
+.shock-cell.was {
+  outline: 1px dashed var(--border-strong);
+  outline-offset: -1px;
+}
+.shock-hours {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 4px 0 0 292px;
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+}
+.shock-preview-note {
+  margin-top: 10px;
+}
+.shock-disclosure {
+  margin-top: 16px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+@media (max-width: 640px) {
+  .shock-schedule-row {
+    grid-template-columns: 1fr;
+  }
+  .shock-hours {
+    margin-left: 0;
+  }
+  .shock-loads li {
+    grid-template-columns: 52px 1fr;
+  }
+  .shock-loads li > :last-child {
+    grid-column: 1 / -1;
+  }
+}
+
 /* Forecast Uncertainty & Error-Budget Sensitivity Panel */
 .sensitivity-intro {
   font-size: 0.85rem;
