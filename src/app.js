@@ -124,6 +124,25 @@ function init() {
   selectPreset(DEFAULT_PRESET);
   wireEvents();
   registerServiceWorker();
+  syncHeaderHeight();
+}
+
+// Measure the sticky header and expose its height as the --header-h CSS
+// variable so the sticky verdict strip pins just below it (styles.css falls
+// back to 80px when the variable is unset). The header height changes with
+// font wrapping, zoom, and viewport width, so re-measure on resize.
+function syncHeaderHeight() {
+  const header = document.querySelector('.app-header');
+  if (!header) return;
+  const apply = () => {
+    const height = Math.ceil(header.getBoundingClientRect().height);
+    document.documentElement.style.setProperty('--header-h', `${height}px`);
+  };
+  apply();
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(apply).observe(header);
+  }
+  window.addEventListener('resize', apply);
 }
 
 function loadTheme() {

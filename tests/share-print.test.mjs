@@ -45,10 +45,13 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // app.js was re-pinned for the judge-polish branch (data-power attributes
 // on grid cells for share link placement round-trip, plus the
 // wattwindow:apply-placements custom event listener); engine files unchanged.
+// app.js was re-pinned for the R2 sticky-verdict fix (syncHeaderHeight
+// measures the sticky header into the --header-h CSS variable so the verdict
+// strip pins below it); engine files unchanged.
 // ---------------------------------------------------------------------------
 
 const PINNED_HASHES = {
-  'src/app.js': 'ea9ffbc2f42f801f7c0b4703e0b0eaf2fb53dee487f1a6d0da0816c960b61e51',
+  'src/app.js': 'fb52d63df640313b03d48f991d48f4a4cc79e1e8f1fe187499518a7700f358d5',
   'src/engine/constraints.js': '07222e8d8b6899f40fa3e6ee2295c5d5916c820c200df6bc74d153d91c438e47',
   'src/engine/export.js': '208e388e0caf01c488f6a057a5b73f6c4d16853a70e14735b8071bb66a247503',
   'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
