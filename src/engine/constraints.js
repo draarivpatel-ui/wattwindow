@@ -69,21 +69,25 @@ export function validateSchedule(schedule, dataset) {
   // SoC trajectory consistency: soc_h must equal soc_{h-1} + charge_h * etaC
   // - discharge_h / etaD (clamped to [0, cap]), starting from initialSoc.
   // Tolerance 1e-3 kWh to allow for floating-point accumulation.
+  // Skipped when capacity is zero: SoC percentage is defined as 0 and the
+  // trajectory check would divide by zero.
   {
     const cap = bat.capacityKWh;
-    const etaC = bat.etaC;
-    const etaD = bat.etaD;
-    let expectedSocKWh = (bat.initialSocPct / 100) * cap;
-    for (let h = 0; h < HOURS; h++) {
-      const row = schedule[h];
-      if (!row) continue;
-      expectedSocKWh += row.batteryChargeKW * etaC - row.batteryDischargeKW / etaD;
-      expectedSocKWh = Math.max(0, Math.min(cap, expectedSocKWh));
-      const actualSocKWh = (row.batterySocPct / 100) * cap;
-      if (Math.abs(actualSocKWh - expectedSocKWh) > 1e-3) {
-        violations.push(
-          `hour ${h}: SoC trajectory mismatch: expected ${((expectedSocKWh / cap) * 100).toFixed(2)}%, got ${row.batterySocPct.toFixed(2)}%`
-        );
+    if (cap > 0) {
+      const etaC = bat.etaC;
+      const etaD = bat.etaD;
+      let expectedSocKWh = (bat.initialSocPct / 100) * cap;
+      for (let h = 0; h < HOURS; h++) {
+        const row = schedule[h];
+        if (!row) continue;
+        expectedSocKWh += row.batteryChargeKW * etaC - row.batteryDischargeKW / etaD;
+        expectedSocKWh = Math.max(0, Math.min(cap, expectedSocKWh));
+        const actualSocKWh = (row.batterySocPct / 100) * cap;
+        if (Math.abs(actualSocKWh - expectedSocKWh) > 1e-3) {
+          violations.push(
+            `hour ${h}: SoC trajectory mismatch: expected ${((expectedSocKWh / cap) * 100).toFixed(2)}%, got ${row.batterySocPct.toFixed(2)}%`
+          );
+        }
       }
     }
   }
@@ -99,12 +103,14 @@ export function validateSchedule(schedule, dataset) {
       let inBlock = false;
       let blockStart = -1;
       let blockHours = 0;
+      let anyPlacement = false;
       for (let h = 0; h <= HOURS; h++) {
         const val = h < HOURS ? (schedule[h][powerKey] || 0) : 0;
         if (val > TOLERANCE && !inBlock) {
           inBlock = true;
           blockStart = h;
           blockHours = 1;
+          anyPlacement = true;
         } else if (val > TOLERANCE && inBlock) {
           blockHours++;
         } else if (val <= TOLERANCE && inBlock) {
@@ -118,6 +124,15 @@ export function validateSchedule(schedule, dataset) {
             violations.push(`${app.name}: block length ${blockHours}h != required ${app.durationHours}h`);
           }
         }
+      }
+      // Unschedulable appliance disclosure: a block appliance with an
+      // all-zero placement is silent in the per-block checks above (there is
+      // no block to inspect). Surface it explicitly so the engine's violations
+      // array never implies an unscheduled appliance ran. This matches the
+      // disclosure already present in the sensitivity panel, Pareto view, and
+      // print summary.
+      if (!anyPlacement) {
+        violations.push(`${app.name}: left unscheduled by the optimizer (no valid window slot after higher-priority blocks were placed)`);
       }
     } else if (app.type === 'splittable') {
       // EV: check per-hour cap and total energy by deadline.

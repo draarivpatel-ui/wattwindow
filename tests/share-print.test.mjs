@@ -43,11 +43,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // ---------------------------------------------------------------------------
 
 const PINNED_HASHES = {
-  'src/app.js': '53e60a794021bf72bb838d4890788387857a46d38d1de091f871caf51e0abaf4',
-  'src/engine/constraints.js': '499514aff5fac0245a61fad86387141a7d1c8456830b0ffb0f10e6ad91492da6',
-  'src/engine/export.js': 'aabf21c6044933fc03ec250a3be6a5af47b317baf0842c69279a6e9fe8fe8fc5',
+  'src/app.js': 'f7afaa57df077327bbd2e7db67cca77bf21ce026d1e691d136a6c857c8496581',
+  'src/engine/constraints.js': '07222e8d8b6899f40fa3e6ee2295c5d5916c820c200df6bc74d153d91c438e47',
+  'src/engine/export.js': '208e388e0caf01c488f6a057a5b73f6c4d16853a70e14735b8071bb66a247503',
   'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
-  'src/engine/optimizer.js': '23ec67bd5bc10dfe0d072880e6cd8f92cf356005725113dd149294e1469b7b68',
+  'src/engine/optimizer.js': '6d044f1b8a3220ea37af46edfeb67c71bfeaa92960775da13efd1e82777ec83c',
   'src/engine/presets.js': 'a115ec53de7e0248669a8f82acef4f3f778cb0ae931594f6632a0a23850bdc24',
   'src/engine/verdict.js': '0e494c5e8550fae5cafcd9e43465448872d3874a54a48ba8f22f3e09f5ba6aa4',
   'LICENSE': '7c232d96fe3f7589c3b4830806743f1da9194ee0ea10ba34d8bab022e7052939',

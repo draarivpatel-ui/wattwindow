@@ -52,7 +52,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 index.html              Single page, semantic HTML, zero external references
 styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts, @media print shift card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v16-static cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v17-static cache prefix only)
 share.js                Zero-backend shareable plan link (#home= hash encode/decode + Copy button)
 print-card.js           Printable refrigerator shift card (pure model + @media print rendering)
 .nojekyll               0-byte file for GitHub Pages ES module support
@@ -75,12 +75,12 @@ tests/
   determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
   verdict.test.mjs      Verdict formatter: all presets, slider/drag states, zero NaN/undefined
   contrast.test.mjs     WCAG contrast ratios: all text pairs >= 4.5:1, border pairs >= 3.0:1, both themes
-  sw.test.mjs           Service worker contract: scoped v16 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
+  sw.test.mjs           Service worker contract: scoped v17 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
   share-print.test.mjs  Plan hash round-trip, hostile hash rejection, print card accuracy, zero src/ diff
-  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v16 contract, core engine zero-diff
-  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v16 contract, core engine zero-diff
-  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity + WCAG AA contrast (R4 regression), SW v16 contract, UI hygiene, core engine zero-diff
-  sensitivity.test.mjs  5-level forecast uncertainty sensitivity: perturbed-forecast planning, actuals evaluation, delta math, determinism, OWASP CSV neutralization, disclosed balanced-weight evaluation, SW v16 contract, UI hygiene, core engine zero-diff
+  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v17 contract, core engine zero-diff
+  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v17 contract, core engine zero-diff
+  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity + WCAG AA contrast (R4 regression), SW v17 contract, UI hygiene, core engine zero-diff
+  sensitivity.test.mjs  5-level forecast uncertainty sensitivity: perturbed-forecast planning, actuals evaluation, delta math, determinism, OWASP CSV neutralization, disclosed balanced-weight evaluation, SW v17 contract, UI hygiene, core engine zero-diff
   shocks.test.mjs       Grid shocks: film-number parity, monotonicity, hourly blackout energy balance, survival bounds, non-mutation, published-table accuracy
   copy-accuracy.test.mjs  Submitted-copy numerical accuracy: README/DEVPOST shifting-share figures recomputed live from the engine (P0-1 regression)
   preset-freshness.test.mjs  Preset-switch state freshness: selectPreset clears placements, 0 phantom violations (P1-1 regression)
@@ -387,8 +387,8 @@ The panel renders a pure-DOM SVG dual-axis line chart (zero `innerHTML`, pure `c
 ## Development
 
 ```
-npm test        # run 1189 deterministic tests (node --test, zero dependencies)
-npm run check   # 54 static checks: syntax, external URLs, Math.random, dashes, paths
+npm test        # run 1222 deterministic tests (node --test, zero dependencies)
+npm run check   # 57 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
 ## AI disclosure

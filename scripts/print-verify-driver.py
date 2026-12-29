@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""WattWindow v10.1 print verification driver (Python Playwright).
+"""WattWindow v12 print verification driver (Python Playwright).
 
 Called by scripts/print-verify.mjs. Launches headless Chromium, iterates all
 4 presets x 2 themes, generates print-to-PDF for US Letter and A4, checks
 console errors, horizontal overflow at 3 viewports, and offline reload under
-wattwindow-v14-static. Outputs JSON to stdout.
+wattwindow-v17-static. Outputs JSON to stdout.
 """
 import json
 import sys
@@ -15,7 +15,7 @@ BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8931"
 PRESETS = ["winter_weekday", "summer_heatwave", "ev_road_trip", "cloudy_low_solar"]
 THEMES = ["light", "dark"]
 VIEWPORTS = [
-    {"width": 320, "height": 700, "name": "320x700"},
+    {"width": 320, "height": 568, "name": "320x568"},
     {"width": 390, "height": 844, "name": "390x844"},
     {"width": 1280, "height": 800, "name": "1280x800"},
 ]
@@ -93,7 +93,7 @@ with sync_playwright() as p:
             "overflowPx": overflow,
         })
 
-    # Part 3: Offline reload under wattwindow-v14-static
+    # Part 3: Offline reload under wattwindow-v17-static
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto(BASE + "/index.html", wait_until="networkidle")
     page.wait_for_timeout(2000)

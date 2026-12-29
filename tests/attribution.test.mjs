@@ -3,7 +3,7 @@
 // across all 4 presets, exact shift-only vs battery-added breakdown,
 // annualized projections (365x), zero NaN/undefined, deterministic repeatability,
 // buildStorageDataset correctness, formatting helpers, attribution card models,
-// and SW v16 static contract (cache name, attribution.js + pareto.js in STATIC_ASSETS).
+// and SW v17 static contract (cache name, attribution.js + pareto.js in STATIC_ASSETS).
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -442,12 +442,12 @@ describe('buildAttributionCards', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v16 static contract
+// SW v17 static contract
 // ---------------------------------------------------------------------------
-describe('sw.js v16 static contract', () => {
-  test('cache name is wattwindow-v16-static', () => {
+describe('sw.js v17 static contract', () => {
+  test('cache name is wattwindow-v17-static', () => {
     assert.ok(SW_CODE.includes("const CACHE_PREFIX = 'wattwindow-'"), 'scoped wattwindow- prefix kept');
-    assert.ok(SW_CODE.includes("'v16-static'"), 'cache suffix is v16-static');
+    assert.ok(SW_CODE.includes("'v17-static'"), 'cache suffix is v17-static');
     assert.ok(!SW_CODE.includes('v13-static'), 'old v13 cache name fully removed');
     assert.ok(!SW_CODE.includes('v12-static'), 'old v12 cache name fully removed');
     assert.ok(!SW_CODE.includes('v11-static'), 'old v11 cache name fully removed');
@@ -492,12 +492,12 @@ describe('sw.js v16 static contract', () => {
 // ---------------------------------------------------------------------------
 describe('core engine zero-diff (optimizer, constraints, presets, ml-forecast, LICENSE)', () => {
   const PINNED_CORE_HASHES = {
-    'src/engine/constraints.js': '499514aff5fac0245a61fad86387141a7d1c8456830b0ffb0f10e6ad91492da6',
+    'src/engine/constraints.js': '07222e8d8b6899f40fa3e6ee2295c5d5916c820c200df6bc74d153d91c438e47',
     'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
-    'src/engine/optimizer.js': '23ec67bd5bc10dfe0d072880e6cd8f92cf356005725113dd149294e1469b7b68',
+    'src/engine/optimizer.js': '6d044f1b8a3220ea37af46edfeb67c71bfeaa92960775da13efd1e82777ec83c',
     'src/engine/presets.js': 'a115ec53de7e0248669a8f82acef4f3f778cb0ae931594f6632a0a23850bdc24',
     'src/engine/verdict.js': '0e494c5e8550fae5cafcd9e43465448872d3874a54a48ba8f22f3e09f5ba6aa4',
-    'src/engine/export.js': 'aabf21c6044933fc03ec250a3be6a5af47b317baf0842c69279a6e9fe8fe8fc5',
+    'src/engine/export.js': '208e388e0caf01c488f6a057a5b73f6c4d16853a70e14735b8071bb66a247503',
     'LICENSE': '7c232d96fe3f7589c3b4830806743f1da9194ee0ea10ba34d8bab022e7052939',
   };
 

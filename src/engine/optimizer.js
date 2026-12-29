@@ -183,7 +183,7 @@ export function solveFlows(placements, dataset) {
       gridExportKW: exportKW,
       batteryChargeKW: charge,
       batteryDischargeKW: discharge,
-      batterySocPct: (socKWh / cap) * 100,
+      batterySocPct: cap > 0 ? (socKWh / cap) * 100 : 0,
       evKW: placements.ev[h] || 0,
       dishwasherKW: placements.dishwasher[h] || 0,
       laundryKW: placements.laundry[h] || 0,

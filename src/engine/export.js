@@ -3,6 +3,7 @@
 
 import { HOURS } from './presets.js';
 import { computeOnPeakKWhShifted } from './optimizer.js';
+import { sanitizeCSVCell } from './csv.js';
 
 // ---------------------------------------------------------------------------
 // FNV-1a 32-bit hash
@@ -29,25 +30,25 @@ export function scheduleToCSV(rows) {
     const hourCarbon = r.gridImportKW * r.carbonKG - r.gridExportKW * r.carbonKG;
     lines.push(
       [
-        r.hour,
-        r.priceUSD.toFixed(4),
-        r.feedInUSD.toFixed(4),
-        r.solarKW.toFixed(4),
-        r.gridImportKW.toFixed(4),
-        r.gridExportKW.toFixed(4),
-        r.batteryChargeKW.toFixed(4),
-        r.batteryDischargeKW.toFixed(4),
-        r.batterySocPct.toFixed(2),
-        r.evKW.toFixed(4),
-        r.dishwasherKW.toFixed(4),
-        r.laundryKW.toFixed(4),
-        r.poolPumpKW.toFixed(4),
-        r.waterHeaterKW.toFixed(4),
-        r.baseLoadKW.toFixed(4),
-        r.totalLoadKW.toFixed(4),
-        (r.carbonKG * 1000).toFixed(1),
-        hourCost.toFixed(4),
-        hourCarbon.toFixed(4),
+        sanitizeCSVCell(r.hour),
+        sanitizeCSVCell(r.priceUSD.toFixed(4)),
+        sanitizeCSVCell(r.feedInUSD.toFixed(4)),
+        sanitizeCSVCell(r.solarKW.toFixed(4)),
+        sanitizeCSVCell(r.gridImportKW.toFixed(4)),
+        sanitizeCSVCell(r.gridExportKW.toFixed(4)),
+        sanitizeCSVCell(r.batteryChargeKW.toFixed(4)),
+        sanitizeCSVCell(r.batteryDischargeKW.toFixed(4)),
+        sanitizeCSVCell(r.batterySocPct.toFixed(2)),
+        sanitizeCSVCell(r.evKW.toFixed(4)),
+        sanitizeCSVCell(r.dishwasherKW.toFixed(4)),
+        sanitizeCSVCell(r.laundryKW.toFixed(4)),
+        sanitizeCSVCell(r.poolPumpKW.toFixed(4)),
+        sanitizeCSVCell(r.waterHeaterKW.toFixed(4)),
+        sanitizeCSVCell(r.baseLoadKW.toFixed(4)),
+        sanitizeCSVCell(r.totalLoadKW.toFixed(4)),
+        sanitizeCSVCell((r.carbonKG * 1000).toFixed(1)),
+        sanitizeCSVCell(hourCost.toFixed(4)),
+        sanitizeCSVCell(hourCarbon.toFixed(4)),
       ].join(',')
     );
   }
@@ -65,7 +66,13 @@ export function summaryToCSV(baselineTelemetry, optimizedTelemetry) {
   function row(name, b, o) {
     const delta = o - b;
     const deltaPct = Math.abs(b) > 1e-12 ? (delta / b) * 100 : 0;
-    return `${name},${b.toFixed(4)},${o.toFixed(4)},${delta.toFixed(4)},${deltaPct.toFixed(2)}`;
+    return [
+      sanitizeCSVCell(name),
+      sanitizeCSVCell(b.toFixed(4)),
+      sanitizeCSVCell(o.toFixed(4)),
+      sanitizeCSVCell(delta.toFixed(4)),
+      sanitizeCSVCell(deltaPct.toFixed(2)),
+    ].join(',');
   }
 
   lines.push(row('bill_usd', baselineTelemetry.billUSD, optimizedTelemetry.billUSD));
@@ -82,7 +89,15 @@ export function summaryToCSV(baselineTelemetry, optimizedTelemetry) {
     baselineTelemetry.onPeakImportKWh > 1e-12
       ? (shifted / baselineTelemetry.onPeakImportKWh) * 100
       : 0;
-  lines.push(`on_peak_kwh_shifted,${(0).toFixed(4)},${shifted.toFixed(4)},${shifted.toFixed(4)},${shiftedPct.toFixed(2)}`);
+  lines.push(
+    [
+      sanitizeCSVCell('on_peak_kwh_shifted'),
+      sanitizeCSVCell((0).toFixed(4)),
+      sanitizeCSVCell(shifted.toFixed(4)),
+      sanitizeCSVCell(shifted.toFixed(4)),
+      sanitizeCSVCell(shiftedPct.toFixed(2)),
+    ].join(',')
+  );
 
   return lines.join('\n') + '\n';
 }

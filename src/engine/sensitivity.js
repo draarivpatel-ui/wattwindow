@@ -16,6 +16,10 @@
 
 import { optimize, evaluateBaseline, solveFlows, computeTelemetry } from './optimizer.js';
 import { validateSchedule } from './constraints.js';
+import { sanitizeCSVCell } from './csv.js';
+
+// Re-export the shared sanitizer so existing import sites keep working.
+export { sanitizeCSVCell } from './csv.js';
 
 // ---------------------------------------------------------------------------
 // Error-level definitions (deterministic forecast perturbations)
@@ -127,15 +131,10 @@ export function computeSensitivitySweep(actualDataset, mlForecast, options = {})
     const violations = validateSchedule(realizedRows, evalDataset);
     const telemetry = computeTelemetry(realizedRows, evalDataset);
 
-    // Honest disclosure beyond validateSchedule: the deterministic greedy
-    // optimizer can leave a block appliance completely unscheduled when an
-    // earlier-priority block (water heater) takes the only window slot that
-    // fits it (for example, the water heater moving to the low-carbon midday
-    // window leaves no valid 6-hour slot for the pool pump). validateSchedule
-    // only inspects blocks that exist, so an all-zero placement is silent
-    // there; we detect and disclose it here so the panel never implies a
-    // dropped appliance ran. Detected on the planned placements (planning
-    // belief), which is what the scheduler actually committed to.
+    // Unschedulable block appliances are now detected inside validateSchedule
+    // itself (all-zero placement check), so the violations array already
+    // discloses them. We still compute unplacedApplianceIds here for the
+    // panel's per-level disclosure and the baseUnscheduledNote.
     const unplacedApplianceIds = evalDataset.appliances
       .filter(
         (app) =>
@@ -143,12 +142,6 @@ export function computeSensitivitySweep(actualDataset, mlForecast, options = {})
           planned.placements[app.id].every((v) => v <= 1e-6)
       )
       .map((app) => app.id);
-    for (const appId of unplacedApplianceIds) {
-      const app = evalDataset.appliances.find((a) => a.id === appId);
-      violations.push(
-        app.name + ': left unscheduled by the optimizer (no valid window slot after higher-priority blocks were placed)'
-      );
-    }
 
     return {
       id: level.id,
@@ -277,20 +270,12 @@ export function computeDisclosedSensitivitySweep(actualDataset, mlForecast) {
 // ---------------------------------------------------------------------------
 // OWASP-safe CSV export
 // ---------------------------------------------------------------------------
-// CSV formula injection neutralization: any cell whose first character is
-// =, +, -, @, tab, CR, or LF is prefixed with a single quote so spreadsheet
-// applications treat it as text, not a formula. This follows the OWASP CSV
-// Injection prevention cheatsheet (all 7 trigger characters). Only the
-// free-text label column is passed through sanitizeCSVCell; every numeric
-// cell is emitted as a fixed-decimal number literal via toFixed, so a
-// negative delta that begins with "-" is a valid negative number, not a
-// formula-injection vector.
-
-export function sanitizeCSVCell(value) {
-  const s = String(value);
-  if (/^[=+\-@\t\r\n]/.test(s)) return "'" + s;
-  return s;
-}
+// CSV formula injection neutralization is provided by the shared
+// sanitizeCSVCell helper in ./csv.js, used identically by every CSV exporter
+// (schedule, summary, sensitivity). It catches ASCII triggers (=, +, -, @,
+// tab, CR, LF) and full-width equivalents (U+FF1D, U+FF0B, U+FF0D, U+FF20),
+// including leading whitespace before a trigger, while passing strict plain
+// finite numeric literals through unchanged.
 
 export const SENSITIVITY_CSV_HEADER =
   'error_level,solar_multiplier,carbon_multiplier,bill_usd,carbon_kg,peak_import_kw,on_peak_import_kwh,solar_self_consumption_pct,violation_count,bill_savings_vs_baseline_usd,carbon_savings_vs_baseline_kg,bill_delta_vs_base_usd,carbon_delta_vs_base_kg,evaluation_lambda';
@@ -302,19 +287,19 @@ export function sensitivityToCSV(sweepResult) {
     lines.push(
       [
         sanitizeCSVCell(p.label),
-        p.solarMultiplier.toFixed(2),
-        p.carbonMultiplier.toFixed(2),
-        p.billUSD.toFixed(4),
-        p.carbonKG.toFixed(4),
-        p.peakImportKW.toFixed(4),
-        p.onPeakImportKWh.toFixed(4),
-        p.solarSelfConsumptionPct.toFixed(2),
-        String(p.violationCount),
-        p.billSavingsVsBaselineUSD.toFixed(4),
-        p.carbonSavingsVsBaselineKG.toFixed(4),
-        p.billDeltaVsBaseUSD.toFixed(4),
-        p.carbonDeltaVsBaseKG.toFixed(4),
-        evaluationLambda.toFixed(2),
+        sanitizeCSVCell(p.solarMultiplier.toFixed(2)),
+        sanitizeCSVCell(p.carbonMultiplier.toFixed(2)),
+        sanitizeCSVCell(p.billUSD.toFixed(4)),
+        sanitizeCSVCell(p.carbonKG.toFixed(4)),
+        sanitizeCSVCell(p.peakImportKW.toFixed(4)),
+        sanitizeCSVCell(p.onPeakImportKWh.toFixed(4)),
+        sanitizeCSVCell(p.solarSelfConsumptionPct.toFixed(2)),
+        sanitizeCSVCell(String(p.violationCount)),
+        sanitizeCSVCell(p.billSavingsVsBaselineUSD.toFixed(4)),
+        sanitizeCSVCell(p.carbonSavingsVsBaselineKG.toFixed(4)),
+        sanitizeCSVCell(p.billDeltaVsBaseUSD.toFixed(4)),
+        sanitizeCSVCell(p.carbonDeltaVsBaseKG.toFixed(4)),
+        sanitizeCSVCell(evaluationLambda.toFixed(2)),
       ].join(',')
     );
   }

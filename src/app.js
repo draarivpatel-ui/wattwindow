@@ -830,23 +830,10 @@ function handleDrop(appId, fromHour, toHour) {
 
 function renderViolationBanner() {
   const banner = $('violation-banner');
-  const violations = validateSchedule(state.currentRows, state.dataset);
-  // Honest disclosure beyond validateSchedule: a block appliance left
-  // completely unscheduled (all-zero placement) is silent in
-  // validateSchedule, which only inspects blocks that exist. At high carbon
-  // weights the greedy optimizer can leave no valid window slot for an
-  // appliance (for example the pool pump after the water heater moves to the
-  // low-carbon midday window); the banner must say so instead of implying
-  // the appliance ran.
-  const unplaced = state.placements
-    ? state.dataset.appliances.filter(
-        (app) => app.type === 'block' && state.placements[app.id].every((v) => v <= 1e-6)
-      )
-    : [];
-  const messages = [...violations];
-  for (const app of unplaced) {
-    messages.push(app.name + ': left unscheduled (no valid window slot at this carbon weight)');
-  }
+  // validateSchedule now detects all-zero (unschedulable) block appliance
+  // placements directly, so the violations array is the single source of
+  // truth for both engine-level and UI-level disclosure.
+  const messages = validateSchedule(state.currentRows, state.dataset);
   if (messages.length > 0) {
     banner.hidden = false;
     banner.textContent = 'Constraint violations: ' + messages.slice(0, 3).join('; ') + (messages.length > 3 ? ` (and ${messages.length - 3} more)` : '');

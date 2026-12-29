@@ -79,11 +79,11 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 ## Technical highlights
 
 - **Zero runtime dependencies**: plain HTML, CSS, and ES modules. No Vite, no React, no npm packages, no CDN fonts, no external URLs.
-- **1189 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy and native beforeprint support, zero src/ diff verification, 3-tier storage attribution monotonicity and exact breakdown, 5-weight Pareto frontier optimizer parity and marginal abatement cost math, 4-scenario grid-event resilience 3-strategy comparison with reserve solver battery behavior, grid cap enforcement, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity with WCAG AA contrast verification (R4 regression), 5-level forecast uncertainty sensitivity sweep with perturbed-forecast planning and actuals evaluation, OWASP CSV formula neutralization, grid-shock re-planning with hourly blackout energy balance, and more. **1189 tests total** as of v11.
-- **Static check script** (54 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
+- **1222 deterministic tests** covering energy balance, battery constraints, SoC trajectory validation, EV deadlines, window bounds (half-open semantics), arbitrage prevention, hash determinism, CSV format, recursive ML metrics, zero-leakage forecast context, forecast-vs-oracle evaluation on actuals, live verdict formatter across all presets and interaction states, WCAG text and border contrast ratios across both themes, service worker cache scoping with ignoreSearch and synchronous waitUntil behavior, skip-link and radio input touch target sizes, shareable plan link hash round-trip and hostile input rejection, print shift card content accuracy and native beforeprint support, zero src/ diff verification, 3-tier storage attribution monotonicity and exact breakdown, 5-weight Pareto frontier optimizer parity and marginal abatement cost math, 4-scenario grid-event resilience 3-strategy comparison with reserve solver battery behavior, grid cap enforcement, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity with WCAG AA contrast verification (R4 regression), 5-level forecast uncertainty sensitivity sweep with perturbed-forecast planning and actuals evaluation, OWASP CSV formula neutralization, grid-shock re-planning with hourly blackout energy balance, and more. **1222 tests total** as of v12.
+- **Static check script** (57 checks) verifying: syntax, zero external URLs, zero `Math.random()`, zero absolute paths, zero em/en dashes, 0-byte `.nojekyll`, MIT license, ES module resolution.
 - **Performance**: optimizer runs in under 50 ms for the full 24-hour horizon.
 - **Accessibility**: WCAG AA contrast, light/dark themes, `prefers-reduced-motion` support, semantic HTML, skip link, ARIA labels, keyboard-operable schedule grid with live screen-reader announcements.
-- **Offline-first PWA**: scoped service worker (`wattwindow-v16-static` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
+- **Offline-first PWA**: scoped service worker (`wattwindow-v17-static` cache prefix only), web app manifest. Requires HTTP(S) for ES modules and service workers (standard browser security model).
 - **Zero-backend sharing**: "Copy Plan Link" encodes the full household plan into a validated URL hash. No server, no account, no database. The link itself is the state.
 - **Printable shift card**: one click renders an ink-friendly refrigerator card with tonight's optimized appliance windows, exact dollar and CO2 savings, and peak hours to skip. In v10.1 the 1-page claim is enforced by CSS (`@page size: auto`, `break-inside: avoid` on every section, tightened metrics) and verified by an automated Chromium CDP print-to-PDF check (`scripts/print-verify.mjs`): `pdfinfo` reports `Pages: 1` for both US Letter and A4 across all 4 presets in both light and dark themes, with 0 console errors and 0px horizontal overflow at 320x700, 390x844, and 1280x800.
 
@@ -93,7 +93,7 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 index.html              Single-page app, semantic HTML
 styles.css              Light + dark themes, zero external fonts, @media print card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (v16-static cache)
+sw.js                   Scoped service worker (v17-static cache)
 share.js                Shareable plan link (#home= hash) + Copy button
 print-card.js           Printable refrigerator shift card (incl. attribution + pareto + resilience + sensitivity summary)
 .nojekyll               GitHub Pages ES module support
@@ -113,8 +113,9 @@ src/
     resilience.js       4-scenario grid-event resilience simulator (3-strategy comparison)
     shocks.js           Grid shock and outage comparator with battery islanding
     sensitivity.js      5-level forecast uncertainty sensitivity sweep with disclosed evaluated weight + OWASP-safe CSV export
-tests/                  1189 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print, attribution, pareto, resilience, sensitivity, shocks, copy-accuracy, preset-freshness)
-scripts/check.mjs       Static analysis checks (54 checks)
+tests/                  1222 deterministic tests (engine, determinism-ml, verdict, contrast, sw, share-print, attribution, pareto, resilience, sensitivity, shocks, copy-accuracy, preset-freshness)
+  v12-regressions.test.mjs v12 adversarial audit P1/P2 regression tests: zero-battery NaN guard, unified CSV sanitization, unschedulable appliance detection, SW v17
+scripts/check.mjs       Static analysis checks (57 checks)
 scripts/print-verify.mjs  Chromium CDP print-to-PDF verification: 1-page Letter+A4 across all presets/themes
 scripts/print-verify-driver.py  Playwright driver for print-verify.mjs
 ```

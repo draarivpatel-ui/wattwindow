@@ -215,12 +215,13 @@ describe('selectPreset state freshness (P1-1)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Main-grid unscheduled appliance disclosure (v10)
+// Main-grid unscheduled appliance disclosure (v12)
 // ---------------------------------------------------------------------------
 // At high carbon weights the greedy optimizer can leave a block appliance
-// completely unscheduled (all-zero placement), which validateSchedule does
-// not flag because it only inspects blocks that exist. renderViolationBanner
-// must disclose it so the main grid never implies a dropped appliance ran.
+// completely unscheduled (all-zero placement). Since v12, validateSchedule
+// detects all-zero block placements directly and includes them in the
+// violations array, so renderViolationBanner discloses them via the single
+// validateSchedule source of truth.
 describe('unscheduled appliance disclosure (main grid)', () => {
   function extractRenderViolationBanner(src) {
     const start = src.indexOf('function renderViolationBanner() {');
@@ -245,14 +246,7 @@ describe('unscheduled appliance disclosure (main grid)', () => {
   test('optimized schedule at lambda=0 shows no banner', () => {
     const ds = buildDataset('winter_weekday', { lambda: 0 });
     const result = optimize(ds);
-    const placements = {
-      ev: result.rows.map((r) => r.evKW),
-      dishwasher: result.rows.map((r) => r.dishwasherKW),
-      laundry: result.rows.map((r) => r.laundryKW),
-      pool_pump: result.rows.map((r) => r.poolPumpKW),
-      water_heater: result.rows.map((r) => r.waterHeaterKW),
-    };
-    const banner = runBanner({ currentRows: result.rows, dataset: ds, placements });
+    const banner = runBanner({ currentRows: result.rows, dataset: ds });
     assert.equal(banner.hidden, true, 'banner hidden for a fully placed schedule');
   });
 
@@ -265,15 +259,14 @@ describe('unscheduled appliance disclosure (main grid)', () => {
       (a) => a.type === 'block' && result.placements[a.id].every((v) => v <= 1e-6)
     );
     assert.ok(dropped.length > 0, 'precondition: optimizer drops an appliance at lambda=2.5');
-    assert.ok(validateSchedule(result.rows, ds).length === 0, 'precondition: validateSchedule is silent about it');
-    const placements = {
-      ev: result.rows.map((r) => r.evKW),
-      dishwasher: result.rows.map((r) => r.dishwasherKW),
-      laundry: result.rows.map((r) => r.laundryKW),
-      pool_pump: result.rows.map((r) => r.poolPumpKW),
-      water_heater: result.rows.map((r) => r.waterHeaterKW),
-    };
-    const banner = runBanner({ currentRows: result.rows, dataset: ds, placements });
+    // v12: validateSchedule now detects all-zero block placements directly.
+    const engineViolations = validateSchedule(result.rows, ds);
+    assert.ok(engineViolations.length > 0, 'validateSchedule discloses the unscheduled appliance');
+    assert.ok(
+      engineViolations.some((v) => v.includes('unscheduled')),
+      'violation message says unscheduled'
+    );
+    const banner = runBanner({ currentRows: result.rows, dataset: ds });
     assert.equal(banner.hidden, false, 'banner shown for an unscheduled appliance');
     assert.ok(banner.textContent.includes('Pool Pump'), 'banner names the appliance');
     assert.ok(banner.textContent.includes('unscheduled'), 'banner says unscheduled');
