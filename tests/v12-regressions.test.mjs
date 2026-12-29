@@ -2,7 +2,7 @@
 // Covers: WW-1 zero battery capacity NaN guard, WW-2/WW-3 unified OWASP CSV
 // sanitization (ASCII + full-width triggers, strict numeric passthrough),
 // WW-4/WW-5 unschedulable appliance detection in validateSchedule, and the
-// SW v17 cache contract with csv.js precached.
+// SW v18 cache contract with csv.js precached.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -310,11 +310,11 @@ describe('WW-4/WW-5: unschedulable appliance detection in validateSchedule', () 
 });
 
 // ---------------------------------------------------------------------------
-// SW v17 contract: csv.js precached, v16 fully removed
+// SW v18 contract: csv.js precached, v16 fully removed
 // ---------------------------------------------------------------------------
-describe('SW v17 contract', () => {
-  test('cache name is wattwindow-v17-static', () => {
-    assert.ok(SW_CODE.includes("'v17-static'"), 'cache suffix is v17-static');
+describe('SW v18 contract', () => {
+  test('cache name is wattwindow-v18-static', () => {
+    assert.ok(SW_CODE.includes("'v18-static'"), 'cache suffix is v18-static');
   });
 
   test('csv.js is in STATIC_ASSETS', () => {

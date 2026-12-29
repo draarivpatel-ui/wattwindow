@@ -625,6 +625,7 @@ function renderScheduleGrid() {
           (hasBlock ? ' has-block' : ''),
         'data-app': app.id,
         'data-hour': h,
+        'data-power': hasBlock ? String(power) : '0',
       });
 
       if (hasBlock) {
@@ -2772,6 +2773,24 @@ function wireEvents() {
   $('demo-next').addEventListener('click', () => advanceDemo(1));
   $('demo-prev').addEventListener('click', () => advanceDemo(-1));
   $('demo-close').addEventListener('click', endDemo);
+
+  // Custom event: share.js dispatches this to apply decoded placements
+  // from a shared plan link. Validates the placements shape before applying.
+  window.addEventListener('wattwindow:apply-placements', (e) => {
+    const placements = e.detail && e.detail.placements;
+    if (!placements || typeof placements !== 'object') return;
+    const next = {};
+    for (const app of state.dataset.appliances) {
+      const arr = placements[app.id];
+      if (!Array.isArray(arr) || arr.length !== 24) return;
+      for (const v of arr) {
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return;
+      }
+      next[app.id] = [...arr];
+    }
+    state.placements = next;
+    recomputeAll();
+  });
 }
 
 function applyTariffOverride() {

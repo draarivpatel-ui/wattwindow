@@ -3,7 +3,7 @@
 // across all 4 presets, exact shift-only vs battery-added breakdown,
 // annualized projections (365x), zero NaN/undefined, deterministic repeatability,
 // buildStorageDataset correctness, formatting helpers, attribution card models,
-// and SW v17 static contract (cache name, attribution.js + pareto.js in STATIC_ASSETS).
+// and SW v18 static contract (cache name, attribution.js + pareto.js in STATIC_ASSETS).
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -442,12 +442,12 @@ describe('buildAttributionCards', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v17 static contract
+// SW v18 static contract
 // ---------------------------------------------------------------------------
-describe('sw.js v17 static contract', () => {
-  test('cache name is wattwindow-v17-static', () => {
+describe('sw.js v18 static contract', () => {
+  test('cache name is wattwindow-v18-static', () => {
     assert.ok(SW_CODE.includes("const CACHE_PREFIX = 'wattwindow-'"), 'scoped wattwindow- prefix kept');
-    assert.ok(SW_CODE.includes("'v17-static'"), 'cache suffix is v17-static');
+    assert.ok(SW_CODE.includes("'v18-static'"), 'cache suffix is v18-static');
     assert.ok(!SW_CODE.includes('v13-static'), 'old v13 cache name fully removed');
     assert.ok(!SW_CODE.includes('v12-static'), 'old v12 cache name fully removed');
     assert.ok(!SW_CODE.includes('v11-static'), 'old v11 cache name fully removed');

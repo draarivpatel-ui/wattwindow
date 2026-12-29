@@ -4,7 +4,7 @@
 Called by scripts/print-verify.mjs. Launches headless Chromium, iterates all
 4 presets x 2 themes, generates print-to-PDF for US Letter and A4, checks
 console errors, horizontal overflow at 3 viewports, and offline reload under
-wattwindow-v17-static. Outputs JSON to stdout.
+wattwindow-v18-static. Outputs JSON to stdout.
 """
 import json
 import sys
@@ -93,7 +93,7 @@ with sync_playwright() as p:
             "overflowPx": overflow,
         })
 
-    # Part 3: Offline reload under wattwindow-v17-static
+    # Part 3: Offline reload under wattwindow-v18-static
     page.set_viewport_size({"width": 1280, "height": 800})
     page.goto(BASE + "/index.html", wait_until="networkidle")
     page.wait_for_timeout(2000)

@@ -277,8 +277,14 @@ body {
   gap: 24px;
 }
 
-/* Verdict strip */
+/* Verdict strip: sticky so key metrics stay visible while scrolling the
+   long page. Solid background prevents content bleed-through. z-index keeps
+   it above panels. top offset gives a small floating gap. Print styles
+   hide it via body > *:not(.print-shift-card) so 1-page PDF is unaffected. */
 .verdict-strip {
+  position: sticky;
+  top: 8px;
+  z-index: 50;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);

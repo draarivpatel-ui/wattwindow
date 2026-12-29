@@ -18,6 +18,8 @@ import {
   decodePlanHash,
   parseLocationHash,
   buildShareUrl,
+  encodePlacements,
+  decodePlacements,
 } from '../share.js';
 import { buildShiftCardModel, findRunWindows } from '../print-card.js';
 import { buildDataset, PRESETS, PRESET_ORDER } from '../src/engine/presets.js';
@@ -40,10 +42,13 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // spanning Pareto grid rendering, and the v10.1 P3-1 base-unscheduled
 // disclosure note in the sensitivity panel). app.js was re-pinned for v11
 // (Grid Shock and Outage Comparator wiring); engine files are unchanged.
+// app.js was re-pinned for the judge-polish branch (data-power attributes
+// on grid cells for share link placement round-trip, plus the
+// wattwindow:apply-placements custom event listener); engine files unchanged.
 // ---------------------------------------------------------------------------
 
 const PINNED_HASHES = {
-  'src/app.js': 'f7afaa57df077327bbd2e7db67cca77bf21ce026d1e691d136a6c857c8496581',
+  'src/app.js': 'ea9ffbc2f42f801f7c0b4703e0b0eaf2fb53dee487f1a6d0da0816c960b61e51',
   'src/engine/constraints.js': '07222e8d8b6899f40fa3e6ee2295c5d5916c820c200df6bc74d153d91c438e47',
   'src/engine/export.js': '208e388e0caf01c488f6a057a5b73f6c4d16853a70e14735b8071bb66a247503',
   'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
@@ -131,6 +136,189 @@ describe('plan hash encode/decode round-trip', () => {
     assert.ok(decoded);
     assert.equal(Object.getPrototypeOf(decoded), null);
     assert.ok(Object.isFrozen(decoded));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Placement encoding/decoding (pl key in share hash)
+// ---------------------------------------------------------------------------
+
+describe('encodePlacements / decodePlacements', () => {
+  test('round-trip: optimized winter weekday placements', () => {
+    const dataset = buildDataset('winter_weekday', {});
+    const result = optimize(dataset);
+    const placements = {
+      ev: result.rows.map((r) => r.evKW),
+      dishwasher: result.rows.map((r) => r.dishwasherKW),
+      laundry: result.rows.map((r) => r.laundryKW),
+      pool_pump: result.rows.map((r) => r.poolPumpKW),
+      water_heater: result.rows.map((r) => r.waterHeaterKW),
+    };
+    const encoded = encodePlacements(placements);
+    assert.ok(encoded.length > 0, 'encoded placements non-empty');
+    const decoded = decodePlacements(encoded);
+    assert.ok(decoded, 'decoded placements non-null');
+    for (const appId of ['ev', 'dishwasher', 'laundry', 'pool_pump', 'water_heater']) {
+      for (let h = 0; h < 24; h++) {
+        assert.ok(
+          Math.abs(decoded[appId][h] - placements[appId][h]) < 0.01,
+          `${appId}[${h}]: expected ${placements[appId][h]}, got ${decoded[appId][h]}`
+        );
+      }
+    }
+  });
+
+  test('round-trip: baseline placements across all presets', () => {
+    for (const presetId of PRESET_ORDER) {
+      const dataset = buildDataset(presetId, {});
+      const baseline = evaluateBaseline(dataset);
+      const placements = baseline.placements;
+      const encoded = encodePlacements(placements);
+      const decoded = decodePlacements(encoded);
+      assert.ok(decoded, `decoded non-null for ${presetId}`);
+      for (const appId of Object.keys(placements)) {
+        for (let h = 0; h < 24; h++) {
+          assert.ok(
+            Math.abs(decoded[appId][h] - placements[appId][h]) < 0.01,
+            `${presetId}/${appId}[${h}]: expected ${placements[appId][h]}, got ${decoded[appId][h]}`
+          );
+        }
+      }
+    }
+  });
+
+  test('empty placements encode to empty string', () => {
+    const empty = {
+      ev: new Array(24).fill(0),
+      dishwasher: new Array(24).fill(0),
+      laundry: new Array(24).fill(0),
+      pool_pump: new Array(24).fill(0),
+      water_heater: new Array(24).fill(0),
+    };
+    assert.equal(encodePlacements(empty), '');
+  });
+
+  test('null/undefined placements encode to empty string', () => {
+    assert.equal(encodePlacements(null), '');
+    assert.equal(encodePlacements(undefined), '');
+    assert.equal(encodePlacements({}), '');
+  });
+
+  test('decode rejects malformed input', () => {
+    assert.equal(decodePlacements(''), null);
+    assert.equal(decodePlacements(null), null);
+    assert.equal(decodePlacements(undefined), null);
+    assert.equal(decodePlacements(42), null);
+    // Unknown appliance id
+    assert.equal(decodePlacements('unknown_app.0:1.0'), null);
+    // Hour out of range
+    assert.equal(decodePlacements('ev.24:7.2'), null);
+    assert.equal(decodePlacements('ev.-1:7.2'), null);
+    // Power out of range
+    assert.equal(decodePlacements('ev.0:99'), null);
+    assert.equal(decodePlacements('ev.0:-1'), null);
+    assert.equal(decodePlacements('ev.0:0'), null);
+    // Duplicate hour
+    assert.equal(decodePlacements('ev.0:7.2,0:3.6'), null);
+    // Missing colon
+    assert.equal(decodePlacements('ev.0'), null);
+    // Missing dot
+    assert.equal(decodePlacements('ev0:7.2'), null);
+    // Too many pairs
+    const tooMany = 'ev.' + Array.from({ length: 25 }, (_, i) => `${i % 24}:1`).join(',');
+    assert.equal(decodePlacements(tooMany), null);
+  });
+
+  test('decode fills missing appliances with zero arrays', () => {
+    const decoded = decodePlacements('ev.0:7.2,1:7.2');
+    assert.ok(decoded);
+    assert.equal(decoded.ev[0], 7.2);
+    assert.equal(decoded.ev[1], 7.2);
+    assert.equal(decoded.ev[2], 0);
+    assert.equal(decoded.dishwasher[0], 0);
+    assert.equal(decoded.dishwasher.every((v) => v === 0), true);
+  });
+
+  test('decode result has null prototype', () => {
+    const decoded = decodePlacements('ev.0:7.2');
+    assert.ok(decoded);
+    assert.equal(Object.getPrototypeOf(decoded), null);
+  });
+
+  test('power values are clamped to MAX_POWER_KW on encode', () => {
+    const placements = {
+      ev: new Array(24).fill(0),
+      dishwasher: new Array(24).fill(0),
+      laundry: new Array(24).fill(0),
+      pool_pump: new Array(24).fill(0),
+      water_heater: new Array(24).fill(0),
+    };
+    placements.ev[0] = 99; // exceeds max
+    const encoded = encodePlacements(placements);
+    const decoded = decodePlacements(encoded);
+    assert.ok(decoded);
+    assert.ok(decoded.ev[0] <= 7.2, 'power clamped to max');
+  });
+});
+
+describe('plan hash with placements (pl key)', () => {
+  test('round-trip with placements included', () => {
+    const dataset = buildDataset('winter_weekday', {});
+    const result = optimize(dataset);
+    const state = {
+      presetId: 'winter_weekday',
+      peakPrice: 0.32,
+      offpeakPrice: 0.08,
+      lambda: 0,
+      scheduleSource: 'oracle',
+      placements: {
+        ev: result.rows.map((r) => r.evKW),
+        dishwasher: result.rows.map((r) => r.dishwasherKW),
+        laundry: result.rows.map((r) => r.laundryKW),
+        pool_pump: result.rows.map((r) => r.poolPumpKW),
+        water_heater: result.rows.map((r) => r.waterHeaterKW),
+      },
+    };
+    const encoded = encodePlanHash(state);
+    assert.ok(encoded.includes('&pl:'), 'hash includes pl key');
+    const decoded = decodePlanHash(encoded);
+    assert.ok(decoded);
+    assert.ok(decoded.placements, 'decoded has placements');
+    assert.equal(decoded.presetId, state.presetId);
+    assert.equal(decoded.peakPrice, state.peakPrice);
+    // Verify placements round-trip
+    for (const appId of Object.keys(state.placements)) {
+      for (let h = 0; h < 24; h++) {
+        assert.ok(
+          Math.abs(decoded.placements[appId][h] - state.placements[appId][h]) < 0.01,
+          `${appId}[${h}] mismatch`
+        );
+      }
+    }
+  });
+
+  test('backward compatible: old hash without pl decodes with null placements', () => {
+    const decoded = decodePlanHash('p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle');
+    assert.ok(decoded);
+    assert.equal(decoded.placements, null);
+    assert.equal(decoded.presetId, 'winter_weekday');
+  });
+
+  test('malformed pl rejects the whole hash', () => {
+    const decoded = decodePlanHash('p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle&pl:ev.99:7.2');
+    assert.equal(decoded, null);
+  });
+
+  test('hostile pl key rejection', () => {
+    assert.equal(decodePlanHash('p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle&__proto__:x'), null);
+    assert.equal(decodePlanHash('p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle&pl:__proto__.0:1'), null);
+  });
+
+  test('encode without placements produces old-format hash', () => {
+    const state = { presetId: 'winter_weekday', peakPrice: 0.32, offpeakPrice: 0.08, lambda: 0, scheduleSource: 'oracle' };
+    const encoded = encodePlanHash(state);
+    assert.equal(encoded, 'p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle');
+    assert.ok(!encoded.includes('&pl:'), 'no pl key when placements absent');
   });
 });
 
