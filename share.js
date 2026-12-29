@@ -5,9 +5,14 @@
 // wiring is guarded so the module is importable in Node. Zero external
 // URLs. Zero Math.random().
 //
-// Hash format: #home=p:<preset>&k:<peak>&o:<offpeak>&l:<lambda>&s:<source>&pl:<placements>
-// Strict key whitelist: p, k, o, l, s, pl. Anything else rejects the whole hash.
+// Hash format: #home=p:<preset>&k:<peak>&o:<offpeak>&l:<lambda>&s:<source>&t:<tmode>&pl:<placements>
+// Strict key whitelist: p, k, o, l, s, pl, t. Anything else rejects the whole hash.
 // All numeric values are range-clamped. Parsing never touches Object.prototype.
+//
+// The t key encodes the tariff mode: 'n' = native (sliders at preset defaults,
+// no override applied; recipient keeps the exact native tariff), 'c' = custom
+// (slider override active; recipient applies the encoded k/o values).
+// Legacy hashes without t decode as 'c' for backward compatibility.
 //
 // Placements encoding (pl key, optional for backward compatibility):
 //   <appId>.<hour>:<power>,<hour>:<power>,...;<appId>.<hour>:<power>,...
@@ -22,9 +27,16 @@ import { PRESETS, PRESET_ORDER, APPLIANCES } from './src/engine/presets.js';
 // ---------------------------------------------------------------------------
 
 const HASH_PREFIX = '#home=';
-const VALID_KEYS = new Set(['p', 'k', 'o', 'l', 's', 'pl']);
+const VALID_KEYS = new Set(['p', 'k', 'o', 'l', 's', 'pl', 't']);
 const VALID_SOURCES = new Set(['oracle', 'ml']);
 const VALID_APP_IDS = new Set(APPLIANCES.map((a) => a.id));
+const VALID_TARIFF_MODES = new Set(['n', 'c']);
+
+// Per-appliance rated power lookup for placement validation.
+// Block appliances must draw exactly their rated powerKW on every active hour.
+// Splittable appliances (EV) may draw anything up to maxKW per hour.
+const APPLIANCE_BY_ID = new Map(APPLIANCES.map((a) => [a.id, a]));
+const POWER_TOLERANCE = 1e-6;
 
 // Slider ranges mirror index.html input min/max attributes.
 const PEAK_MIN = 0.10;
@@ -100,6 +112,11 @@ export function decodePlacements(str) {
     const appParts = str.split(';');
     if (appParts.length > APPLIANCES.length) return null;
 
+    // Track seen appliance IDs across ALL groups so a crafted link cannot
+    // repeat an appliance (e.g. "ev.0:7.2;ev.0:7.2") to overwrite hours
+    // silently. Each appliance may appear at most once.
+    const seenApps = new Set();
+
     for (const appPart of appParts) {
       if (appPart.length === 0) return null;
       const dotIdx = appPart.indexOf('.');
@@ -108,8 +125,11 @@ export function decodePlacements(str) {
       const pairsStr = appPart.slice(dotIdx + 1);
 
       if (!VALID_APP_IDS.has(appId)) return null;
+      if (seenApps.has(appId)) return null; // duplicate appliance group
+      seenApps.add(appId);
       if (pairsStr.length === 0) return null;
 
+      const app = APPLIANCE_BY_ID.get(appId);
       const pairs = pairsStr.split(',');
       if (pairs.length > 24) return null;
 
@@ -128,6 +148,17 @@ export function decodePlacements(str) {
         const power = Number(powerStr);
         if (!isFiniteNumber(power) || power <= 0 || power > MAX_POWER_KW) return null;
 
+        // Validate power against the appliance's real rated draw. Block
+        // appliances must draw exactly their rated powerKW on every active
+        // hour; splittable appliances (EV) may draw up to maxKW. This prevents
+        // crafted links from faking a lower bill with impossible loads
+        // (e.g. a 4 kW water heater drawn at 0.01 kW).
+        if (app.type === 'block') {
+          if (Math.abs(power - app.powerKW) > POWER_TOLERANCE) return null;
+        } else if (app.type === 'splittable') {
+          if (power > app.maxKW + POWER_TOLERANCE) return null;
+        }
+
         result[appId][hour] = power;
       }
     }
@@ -139,21 +170,23 @@ export function decodePlacements(str) {
 }
 
 // Encode a plan state into the compact hash payload (without the #home= prefix).
-// state: { presetId, peakPrice, offpeakPrice, lambda, scheduleSource, placements? }
-// Returns a string like "p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle&pl:ev.0:7.2,...".
+// state: { presetId, peakPrice, offpeakPrice, lambda, scheduleSource, tariffMode?, placements? }
+// tariffMode: 'native' | 'custom' (defaults to 'custom' for backward compatibility).
+// Returns a string like "p:winter_weekday&k:0.32&o:0.08&l:0&s:oracle&t:n&pl:ev.0:7.2,...".
 export function encodePlanHash(state) {
   const presetId = PRESETS[state.presetId] ? state.presetId : PRESET_ORDER[0];
   const peak = clamp(isFiniteNumber(state.peakPrice) ? state.peakPrice : 0.32, PEAK_MIN, PEAK_MAX);
   const offpeak = clamp(isFiniteNumber(state.offpeakPrice) ? state.offpeakPrice : 0.08, OFFPEAK_MIN, OFFPEAK_MAX);
   const lambda = clamp(isFiniteNumber(state.lambda) ? state.lambda : 0, LAMBDA_MIN, LAMBDA_MAX);
   const source = VALID_SOURCES.has(state.scheduleSource) ? state.scheduleSource : 'oracle';
+  const tariffMode = state.tariffMode === 'native' ? 'n' : 'c';
 
   // Round to 2 decimal places for compact, stable encoding.
   const pk = peak.toFixed(2);
   const op = offpeak.toFixed(2);
   const lm = lambda.toFixed(2);
 
-  let payload = `p:${presetId}&k:${pk}&o:${op}&l:${lm}&s:${source}`;
+  let payload = `p:${presetId}&k:${pk}&o:${op}&l:${lm}&s:${source}&t:${tariffMode}`;
 
   // Optionally include edited placements (backward compatible: old hashes
   // without pl still decode fine, placements default to null).
@@ -224,6 +257,15 @@ export function decodePlanHash(payload) {
     const scheduleSource = raw.s;
     if (!VALID_SOURCES.has(scheduleSource)) return null;
 
+    // Validate tariff mode. Legacy hashes without t default to 'custom'
+    // (the pre-R3 behavior: sliders always drive applyTariffOverride).
+    let tariffMode = 'custom';
+    if (seen.has('t')) {
+      const t = raw.t;
+      if (!VALID_TARIFF_MODES.has(t)) return null;
+      tariffMode = t === 'n' ? 'native' : 'custom';
+    }
+
     // Decode optional placements.
     let placements = null;
     if (seen.has('pl')) {
@@ -238,6 +280,7 @@ export function decodePlanHash(payload) {
     result.offpeakPrice = clamp(offpeak, OFFPEAK_MIN, OFFPEAK_MAX);
     result.lambda = clamp(lambda, LAMBDA_MIN, LAMBDA_MAX);
     result.scheduleSource = scheduleSource;
+    result.tariffMode = tariffMode;
     result.placements = placements;
     return Object.freeze(result);
   } catch {
@@ -280,6 +323,13 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     const lambdaSlider = document.getElementById('lambda-slider');
     const sourceRadio = document.querySelector('input[name="schedule-source"]:checked');
 
+    // Tariff mode: app.js sets data-tariff-mode on <body> to 'native' when
+    // the tariff is the untouched preset (customTariff === null) and 'custom'
+    // when a slider override is active. This lets the recipient distinguish
+    // "sliders happen to be at preset defaults" from "user moved a slider".
+    const tariffModeAttr = document.body ? document.body.getAttribute('data-tariff-mode') : null;
+    const tariffMode = tariffModeAttr === 'custom' ? 'custom' : 'native';
+
     // Read placements from grid cells' data-power attributes.
     const placements = Object.create(null);
     for (const app of APPLIANCES) {
@@ -301,6 +351,7 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
       offpeakPrice: offpeakSlider ? parseFloat(offpeakSlider.value) : 0.08,
       lambda: lambdaSlider ? parseFloat(lambdaSlider.value) : 0,
       scheduleSource: sourceRadio ? sourceRadio.value : 'oracle',
+      tariffMode,
       placements,
     };
   }
@@ -315,16 +366,33 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
     const presetBtn = document.querySelector(`.preset-btn[data-preset="${state.presetId}"]`);
     if (presetBtn) presetBtn.click();
 
-    // 2. Set tariff sliders and dispatch input events.
+    // 2. Set tariff sliders. When tariffMode is 'native', the preset click
+    // already positioned the sliders at the native defaults and the app's
+    // customTariff is null. We update slider positions and labels directly
+    // WITHOUT dispatching 'input' events, so applyTariffOverride is never
+    // triggered and the native tariff survives the round-trip intact.
+    // When tariffMode is 'custom' (or legacy hashes without t), we dispatch
+    // 'input' events exactly as before so the override is applied.
+    const isNative = state.tariffMode === 'native';
     const peakSlider = document.getElementById('peak-price-slider');
     if (peakSlider) {
       peakSlider.value = String(state.peakPrice);
-      peakSlider.dispatchEvent(new Event('input', { bubbles: true }));
+      if (isNative) {
+        const label = document.getElementById('peak-price-value');
+        if (label) label.textContent = state.peakPrice.toFixed(2);
+      } else {
+        peakSlider.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     }
     const offpeakSlider = document.getElementById('offpeak-price-slider');
     if (offpeakSlider) {
       offpeakSlider.value = String(state.offpeakPrice);
-      offpeakSlider.dispatchEvent(new Event('input', { bubbles: true }));
+      if (isNative) {
+        const label = document.getElementById('offpeak-price-value');
+        if (label) label.textContent = state.offpeakPrice.toFixed(2);
+      } else {
+        offpeakSlider.dispatchEvent(new Event('input', { bubbles: true }));
+      }
     }
 
     // 3. Set lambda slider and dispatch input event.

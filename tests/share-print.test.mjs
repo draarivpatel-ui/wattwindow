@@ -48,10 +48,14 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // app.js was re-pinned for the R2 sticky-verdict fix (syncHeaderHeight
 // measures the sticky header into the --header-h CSS variable so the verdict
 // strip pins below it); engine files unchanged.
+// app.js was re-pinned for the R3 review fixes (data-tariff-mode attribute
+// for native/custom tariff share-link parity, over-cap EV merge prevention
+// in drag/keyboard handlers, syncHeaderHeight removal after the verdict
+// strip became static); engine files unchanged.
 // ---------------------------------------------------------------------------
 
 const PINNED_HASHES = {
-  'src/app.js': 'fb52d63df640313b03d48f991d48f4a4cc79e1e8f1fe187499518a7700f358d5',
+  'src/app.js': '4dc9c67ae7c83f92c4d75aa50769d977bea0f59d2b502c84013663acdae6c309',
   'src/engine/constraints.js': '07222e8d8b6899f40fa3e6ee2295c5d5916c820c200df6bc74d153d91c438e47',
   'src/engine/export.js': '208e388e0caf01c488f6a057a5b73f6c4d16853a70e14735b8071bb66a247503',
   'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
@@ -115,7 +119,7 @@ describe('plan hash encode/decode round-trip', () => {
     const a = encodePlanHash(state);
     const b = encodePlanHash(state);
     assert.equal(a, b, 'encoding is deterministic');
-    assert.equal(a, 'p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle');
+    assert.equal(a, 'p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle&t:c');
   });
 
   test('encode clamps out-of-range values', () => {
@@ -317,10 +321,10 @@ describe('plan hash with placements (pl key)', () => {
     assert.equal(decodePlanHash('p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle&pl:__proto__.0:1'), null);
   });
 
-  test('encode without placements produces old-format hash', () => {
+  test('encode without placements produces hash without pl key', () => {
     const state = { presetId: 'winter_weekday', peakPrice: 0.32, offpeakPrice: 0.08, lambda: 0, scheduleSource: 'oracle' };
     const encoded = encodePlanHash(state);
-    assert.equal(encoded, 'p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle');
+    assert.equal(encoded, 'p:winter_weekday&k:0.32&o:0.08&l:0.00&s:oracle&t:c');
     assert.ok(!encoded.includes('&pl:'), 'no pl key when placements absent');
   });
 });

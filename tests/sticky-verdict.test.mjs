@@ -1,9 +1,11 @@
-// WattWindow test suite: sticky verdict strip responsive rules.
-// Regression tests for the R2 fresh-review findings P1-1 (sticky verdict
-// strip hidden behind the sticky header on desktop) and P2-1 (sticky strip
-// crowding the viewport on mobile). Verifies the header-offset CSS variable
-// contract between styles.css and src/app.js, the mobile static override,
-// and that print styles remain unaffected.
+// WattWindow test suite: verdict strip is static in normal flow (P1-3).
+// The R2 independent review found the sticky verdict strip obscured 18/19
+// filmed-path headings, schedule hours, and table headers at recorded scroll
+// positions. The fix removes sticky positioning entirely: the strip sits in
+// normal flow between the header and the main content and scrolls away with
+// the page. These tests assert the strip is never sticky at any breakpoint,
+// that syncHeaderHeight and the --header-h variable are gone, and that print
+// styles remain unaffected.
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,7 +19,6 @@ const APP = readFileSync(join(ROOT, 'src/app.js'), 'utf8');
 
 // Extract the block of the first rule matching `selector` (a regex source
 // matched against a line start), starting the search at `fromIndex`.
-// Returns the rule text including its braces, or null when absent.
 function cssRuleBlock(selectorSource, fromIndex = 0) {
   const re = new RegExp('\\n' + selectorSource + '\\s*\\{', 'g');
   re.lastIndex = fromIndex;
@@ -51,55 +52,72 @@ function cssMediaBlock(header) {
   return null;
 }
 
-describe('desktop sticky verdict strip clears the sticky header (P1-1)', () => {
+describe('P1-3: verdict strip is static, never sticky (zero occlusion)', () => {
   const base = cssRuleBlock('\\.verdict-strip');
 
   test('base .verdict-strip rule exists', () => {
     assert.ok(base, '.verdict-strip base rule found in styles.css');
   });
 
-  test('base rule keeps position: sticky', () => {
-    assert.match(base, /position:\s*sticky/);
+  test('base rule does NOT use position: sticky', () => {
+    assert.doesNotMatch(base, /position:\s*sticky/, 'verdict strip must not be sticky');
   });
 
-  test('base rule tops off at calc(var(--header-h, 80px) + 8px)', () => {
-    assert.match(base, /top:\s*calc\(var\(--header-h,\s*80px\)\s*\+\s*8px\)/);
+  test('base rule does NOT use position: fixed', () => {
+    assert.doesNotMatch(base, /position:\s*fixed/, 'verdict strip must not be fixed');
   });
 
-  test('header-offset fallback default is 80px', () => {
-    const m = base.match(/var\(--header-h,\s*(\d+)px\)/);
-    assert.ok(m, '--header-h fallback present in top offset');
-    assert.equal(m[1], '80', 'fallback default is 80px');
+  test('base rule has no top offset (not needed for static flow)', () => {
+    assert.doesNotMatch(base, /top:/, 'no top offset on a static element');
   });
 
-  test('strip stays below the header in z-order (header 100, strip 50)', () => {
-    const header = cssRuleBlock('\\.app-header');
-    assert.ok(header, '.app-header rule found');
-    assert.match(header, /z-index:\s*100/);
-    assert.match(base, /z-index:\s*50/);
+  test('base rule has no z-index (not needed for static flow)', () => {
+    assert.doesNotMatch(base, /z-index:/, 'no z-index on a static element');
+  });
+
+  test('no --header-h variable reference remains anywhere in styles.css', () => {
+    assert.doesNotMatch(CSS, /--header-h/, '--header-h variable fully removed');
+  });
+
+  test('mobile media block has no sticky/fixed override for .verdict-strip', () => {
+    const media = cssMediaBlock('\n@media (max-width: 768px) {');
+    assert.ok(media, '@media (max-width: 768px) block found');
+    const re = /\.verdict-strip\s*\{([^}]*)\}/;
+    const m = media.match(re);
+    if (m) {
+      assert.doesNotMatch(m[1], /position:\s*(sticky|fixed)/, 'mobile strip also not sticky/fixed');
+      assert.doesNotMatch(m[1], /top:/, 'no top offset on mobile either');
+    }
+  });
+
+  test('no other rule in styles.css makes .verdict-strip sticky or fixed', () => {
+    // Scan every .verdict-strip rule in the file
+    const re = /\.verdict-strip\s*\{([^}]*)\}/g;
+    let m;
+    while ((m = re.exec(CSS)) !== null) {
+      assert.doesNotMatch(m[1], /position:\s*(sticky|fixed)/, `rule at index ${m.index} must not be sticky/fixed`);
+    }
   });
 });
 
-describe('mobile verdict strip is static (P1-1 and P2-1)', () => {
-  const media = cssMediaBlock('\n@media (max-width: 768px) {');
-
-  test('max-width: 768px media block exists', () => {
-    assert.ok(media, '@media (max-width: 768px) block found');
+describe('P1-3: syncHeaderHeight and --header-h removed from app.js', () => {
+  test('syncHeaderHeight function no longer exists', () => {
+    assert.doesNotMatch(APP, /function syncHeaderHeight\(\)/, 'syncHeaderHeight removed');
   });
 
-  test('mobile .verdict-strip rule sets position: static', () => {
-    assert.ok(media, 'media block present');
-    const re = /\.verdict-strip\s*\{([^}]*)\}/;
-    const m = media.match(re);
-    assert.ok(m, '.verdict-strip rule inside the mobile media block');
-    assert.match(m[1], /position:\s*static/, 'mobile strip is static, not sticky');
+  test('init() no longer calls syncHeaderHeight()', () => {
+    const start = APP.indexOf('function init() {');
+    const end = APP.indexOf('\n}\n', start);
+    const body = APP.slice(start, end);
+    assert.doesNotMatch(body, /syncHeaderHeight/, 'init() does not call syncHeaderHeight');
   });
 
-  test('mobile block does not re-declare a sticky top offset', () => {
-    const re = /\.verdict-strip\s*\{([^}]*)\}/;
-    const m = media.match(re);
-    assert.ok(m, '.verdict-strip rule inside the mobile media block');
-    assert.doesNotMatch(m[1], /top:/, 'no top offset needed when static');
+  test('--header-h is never set as a CSS property', () => {
+    assert.doesNotMatch(APP, /--header-h/, 'no --header-h references in app.js');
+  });
+
+  test('no ResizeObserver observes .app-header for height sync', () => {
+    assert.doesNotMatch(APP, /ResizeObserver.*header/i, 'no header ResizeObserver');
   });
 });
 
@@ -116,39 +134,5 @@ describe('print styles unaffected', () => {
 
   test('print block never re-enables the verdict strip', () => {
     assert.doesNotMatch(print, /\.verdict-strip/, 'no .verdict-strip rule in print block');
-  });
-});
-
-describe('src/app.js measures the header into --header-h', () => {
-  test('syncHeaderHeight function exists', () => {
-    assert.match(APP, /function syncHeaderHeight\(\)/);
-  });
-
-  test('init() calls syncHeaderHeight()', () => {
-    const start = APP.indexOf('function init() {');
-    const end = APP.indexOf('\n}\n', start);
-    const body = APP.slice(start, end);
-    assert.match(body, /syncHeaderHeight\(\);/);
-  });
-
-  test('measures the .app-header element', () => {
-    assert.match(APP, /querySelector\('\.app-header'\)/);
-  });
-
-  test('sets --header-h from the ceiled header height in px', () => {
-    assert.match(APP, /Math\.ceil\(header\.getBoundingClientRect\(\)\.height\)/);
-    assert.match(APP, /setProperty\('--header-h',\s*`\$\{height\}px`\)/);
-  });
-
-  test('re-measures via ResizeObserver with a resize listener', () => {
-    assert.match(APP, /new ResizeObserver\(apply\)\.observe\(header\)/);
-    assert.match(APP, /addEventListener\('resize', apply\)/);
-  });
-
-  test('applies the measurement immediately on init', () => {
-    const start = APP.indexOf('function syncHeaderHeight() {');
-    const end = APP.indexOf('\n}\n', start);
-    const body = APP.slice(start, end);
-    assert.match(body, /apply\(\);/, 'apply() runs synchronously at setup');
   });
 });

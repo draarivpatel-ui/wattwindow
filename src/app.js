@@ -124,25 +124,6 @@ function init() {
   selectPreset(DEFAULT_PRESET);
   wireEvents();
   registerServiceWorker();
-  syncHeaderHeight();
-}
-
-// Measure the sticky header and expose its height as the --header-h CSS
-// variable so the sticky verdict strip pins just below it (styles.css falls
-// back to 80px when the variable is unset). The header height changes with
-// font wrapping, zoom, and viewport width, so re-measure on resize.
-function syncHeaderHeight() {
-  const header = document.querySelector('.app-header');
-  if (!header) return;
-  const apply = () => {
-    const height = Math.ceil(header.getBoundingClientRect().height);
-    document.documentElement.style.setProperty('--header-h', `${height}px`);
-  };
-  apply();
-  if (typeof ResizeObserver === 'function') {
-    new ResizeObserver(apply).observe(header);
-  }
-  window.addEventListener('resize', apply);
 }
 
 function loadTheme() {
@@ -203,6 +184,9 @@ function selectPreset(id) {
   // Pareto buttons, tariff override, and demo reset.
   state.placements = null;
   state.customTariff = null;
+  // Expose tariff mode to share.js so copied links encode 'native' when the
+  // tariff is the untouched preset and 'custom' when a slider override is active.
+  if (document.body) document.body.setAttribute('data-tariff-mode', 'native');
   const preset = PRESETS[id];
   state.peakPrice = Math.max(...preset.tariff);
   state.offpeakPrice = Math.min(...preset.tariff);
@@ -791,7 +775,10 @@ function setupKeyboard(cell, app, hour, power) {
         if (newCell) newCell.focus();
       });
     } else if (app.type === 'splittable') {
-      // EV: move this hour's charge to adjacent hour
+      // EV: move this hour's charge to adjacent hour. Cap the merge at
+      // app.maxKW so stacked charges never exceed the rated draw; any excess
+      // stays at the source hour. This prevents silent clipping when the
+      // plan is serialized into a share link (P2-2).
       let targetHour = null;
       if (e.key === 'ArrowLeft') targetHour = hourIndex(hour - 1);
       else if (e.key === 'ArrowRight') targetHour = hourIndex(hour + 1);
@@ -800,8 +787,12 @@ function setupKeyboard(cell, app, hour, power) {
       e.preventDefault();
       const power = placements[hour];
       if (power <= 1e-6) return;
-      placements[hour] = 0;
-      placements[targetHour] = (placements[targetHour] || 0) + power;
+      const existing = placements[targetHour] || 0;
+      const room = app.maxKW - existing;
+      if (room <= 1e-6) return; // target hour already at cap
+      const moveAmount = Math.min(power, room);
+      placements[hour] = power - moveAmount;
+      placements[targetHour] = existing + moveAmount;
 
       const targetLabel = String(targetHour).padStart(2, '0') + ':00';
       announceScheduleChange(`${app.name} charge moved to ${targetLabel}`);
@@ -839,10 +830,17 @@ function handleDrop(appId, fromHour, toHour) {
       state.placements[appId][h] = app.powerKW;
     }
   } else if (app.type === 'splittable') {
-    // EV: move this hour's charge to the target hour
+    // EV: move this hour's charge to the target hour. Cap the merge at
+    // app.maxKW so stacked charges never exceed the rated draw; any excess
+    // stays at the source hour. This prevents silent clipping when the
+    // plan is serialized into a share link (P2-2).
     const power = state.placements[appId][fromHour];
-    state.placements[appId][fromHour] = 0;
-    state.placements[appId][toHour] = (state.placements[appId][toHour] || 0) + power;
+    const existing = state.placements[appId][toHour] || 0;
+    const room = app.maxKW - existing;
+    if (room <= 1e-6) return; // target hour already at cap
+    const moveAmount = Math.min(power, room);
+    state.placements[appId][fromHour] = power - moveAmount;
+    state.placements[appId][toHour] = existing + moveAmount;
   }
 
   recomputeAll();
@@ -2823,6 +2821,7 @@ function applyTariffOverride() {
   }
   state.customTariff = tariff;
   state.placements = null;
+  if (document.body) document.body.setAttribute('data-tariff-mode', 'custom');
   recomputeAll();
 }
 

@@ -277,18 +277,12 @@ body {
   gap: 24px;
 }
 
-/* Verdict strip: sticky so key metrics stay visible while scrolling the
-   long page. Solid background prevents content bleed-through. z-index keeps
-   it above panels but below the header. top clears the sticky header via the
-   --header-h variable (measured by syncHeaderHeight in src/app.js, 80px
-   fallback) plus a small floating gap, so the whole strip stays visible below
-   the header at any header height. On mobile it is static instead. Print
-   styles hide it via body > *:not(.print-shift-card) so 1-page PDF is
-   unaffected. */
+/* Verdict strip: static in normal flow. Key metrics appear once between the
+   header and the main content; the strip scrolls away with the page so it
+   never occludes section headings, schedule hour labels, or table headers
+   at any scroll position. Print styles hide it via
+   body > *:not(.print-shift-card) so 1-page PDF is unaffected. */
 .verdict-strip {
-  position: sticky;
-  top: calc(var(--header-h, 80px) + 8px);
-  z-index: 50;
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
@@ -1469,10 +1463,7 @@ body {
   .demo-dock {
     padding: 16px 20px;
   }
-  /* Static on mobile: a sticky strip would either hide behind the taller
-     wrapped header or crowd the small viewport. */
   .verdict-strip {
-    position: static;
     padding: 10px 14px;
   }
   .verdict-segments {
