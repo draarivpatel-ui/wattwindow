@@ -387,7 +387,7 @@ The panel renders a pure-DOM SVG dual-axis line chart (zero `innerHTML`, pure `c
 ## Development
 
 ```
-npm test        # run 1222 deterministic tests (node --test, zero dependencies)
+npm test        # run 1276 deterministic tests (node --test, zero dependencies)
 npm run check   # 57 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
@@ -395,7 +395,7 @@ npm run check   # 57 static checks: syntax, external URLs, Math.random, dashes, 
 
 Per the 12 Days of AI rules (rule 2), significant AI use is disclosed here:
 
-- AI coding tools wrote most of the code and tests under Aariv's direction. They were also used for brainstorming, research, and documentation.
+- AI coding tools wrote most of the code and tests under solo human direction. They were also used for brainstorming, research, and documentation.
 - **The optimizer core is deterministic**, not machine learning. It is a greedy scheduler with improvement passes, fully explainable, zero model claims.
 - **The ML forecaster is a real on-device model**: Ridge Regression trained in-browser on seeded synthetic data. Inference runs locally with no network calls. It is honestly labeled as trained on synthetic educational telemetry. Held-out metrics use recursive 24-hour rollout matching the deployment regime.
 
