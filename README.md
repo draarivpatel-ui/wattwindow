@@ -6,7 +6,7 @@ Live at: https://aariv.xyz/wattwindow/
 
 Repo: https://github.com/draarivpatel-ui/wattwindow
 
-Demo video: https://youtu.be/brpYKj9Itl0
+Demo video: https://youtu.be/j5gBSQEAcoM
 
 WattWindow shows a homeowner their hourly time-of-use tariff curve next to their rooftop solar curve, lets them drag flexible loads (EV, home battery, dishwasher, laundry, pool pump, water heater) across a 24-hour grid, and runs a deterministic optimizer that re-plans the whole day to cut both the electric bill and carbon emissions, with before/after telemetry and CSV export.
 

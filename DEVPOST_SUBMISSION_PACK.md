@@ -5,7 +5,7 @@
 **Entry type**: Solo
 **Live Demo**: https://aariv.xyz/wattwindow/
 **Repo**: https://github.com/draarivpatel-ui/wattwindow
-**Demo Video**: https://youtu.be/brpYKj9Itl0
+**Demo Video**: https://youtu.be/j5gBSQEAcoM
 
 ## Problem
 
