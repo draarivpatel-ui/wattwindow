@@ -387,8 +387,8 @@ The panel renders a pure-DOM SVG dual-axis line chart (zero `innerHTML`, pure `c
 ## Development
 
 ```
-npm test        # run 1276 deterministic tests (node --test, zero dependencies)
-npm run check   # 57 static checks: syntax, external URLs, Math.random, dashes, paths
+npm test        # run 1278 deterministic tests (node --test, zero dependencies)
+npm run check   # 60 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
 ## AI disclosure
