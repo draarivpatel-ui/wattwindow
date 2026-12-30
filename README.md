@@ -52,7 +52,7 @@ Deploy to GitHub Pages: push this repo, enable Pages on the `main` branch, done.
 index.html              Single page, semantic HTML, zero external references
 styles.css              Hand-rolled CSS, light + dark themes, no CDN fonts, @media print shift card
 manifest.webmanifest    PWA manifest
-sw.js                   Scoped service worker (wattwindow-v19-static cache prefix only)
+sw.js                   Scoped service worker (wattwindow-v20-static cache prefix only)
 share.js                Zero-backend shareable plan link (#home= hash encode/decode + Copy button)
 print-card.js           Printable refrigerator shift card (pure model + @media print rendering)
 .nojekyll               0-byte file for GitHub Pages ES module support
@@ -75,15 +75,16 @@ tests/
   determinism-ml.test.mjs  Hash, CSV format, Ridge Regression, recursive ML metrics, zero-leakage
   verdict.test.mjs      Verdict formatter: all presets, slider/drag states, zero NaN/undefined
   contrast.test.mjs     WCAG contrast ratios: all text pairs >= 4.5:1, border pairs >= 3.0:1, both themes
-  sw.test.mjs           Service worker contract: scoped v19 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
+  sw.test.mjs           Service worker contract: scoped v20 cache, ignoreSearch, synchronous waitUntil; skip-link and radio input 44px touch targets
   share-print.test.mjs  Plan hash round-trip, hostile hash rejection, print card accuracy, zero src/ diff
-  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v19 contract, core engine zero-diff
-  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v19 contract, core engine zero-diff
-  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity + WCAG AA contrast (R4 regression), SW v19 contract, UI hygiene, core engine zero-diff
-  sensitivity.test.mjs  5-level forecast uncertainty sensitivity: perturbed-forecast planning, actuals evaluation, delta math, determinism, OWASP CSV neutralization, disclosed balanced-weight evaluation, SW v19 contract, UI hygiene, core engine zero-diff
+  attribution.test.mjs  3-tier storage attribution: monotonicity, exact breakdown, annualized projections, SW v20 contract, core engine zero-diff
+  pareto.test.mjs       5-weight Pareto frontier: optimizer parity, marginal abatement cost math, co-benefit edge cases, SW v20 contract, core engine zero-diff
+  resilience.test.mjs   4-scenario grid-event resilience: 3-strategy comparison, reserve solver battery behavior, grid cap enforcement, delta math, determinism, negative-delta display formatting (R2 regression), delta color specificity (R3 regression), unserved cell color specificity + WCAG AA contrast (R4 regression), SW v20 contract, UI hygiene, core engine zero-diff
+  sensitivity.test.mjs  5-level forecast uncertainty sensitivity: perturbed-forecast planning, actuals evaluation, delta math, determinism, OWASP CSV neutralization, disclosed balanced-weight evaluation, SW v20 contract, UI hygiene, core engine zero-diff
   shocks.test.mjs       Grid shocks: film-number parity, monotonicity, hourly blackout energy balance, survival bounds, non-mutation, published-table accuracy
   copy-accuracy.test.mjs  Submitted-copy numerical accuracy: README/DEVPOST shifting-share figures recomputed live from the engine (P0-1 regression)
   preset-freshness.test.mjs  Preset-switch state freshness: selectPreset clears placements, 0 phantom violations (P1-1 regression)
+  placements-consistency.test.mjs  optimize() placements/rows consistency (P1-1 regression) and sensitivity violations shape (P2 regression)
 scripts/
   check.mjs             Static checks: syntax, URLs, Math.random, dashes, paths
   print-verify.mjs      Chromium CDP print-to-PDF verification (1-page Letter+A4, all presets/themes)
@@ -171,12 +172,12 @@ All numbers below are measured by running the engine at commit time. Baseline is
 
 | Preset | Baseline Bill | Optimized Bill | Baseline CO2 | Optimized CO2 | On-Peak kWh Shifted | Baseline Peak kW | Optimized Peak kW | ML-vs-Oracle Gap | Hash |
 |---|---|---|---|---|---|---|---|---|---|
-| Winter Peak Weekday | $12.46 | $4.19 | 25.40 kg | 18.01 kg | 29.91 kWh | 13.10 | 0.00 | +$0.07 | `06a3c474` |
-| Summer Heatwave Peak | $12.40 | $2.94 | 22.60 kg | 12.76 kg | 28.11 kWh | 13.10 | 0.00 | +$0.10 | `3752e126` |
+| Winter Peak Weekday | $12.46 | $4.19 | 25.40 kg | 18.01 kg | 29.91 kWh | 13.10 | 0.00 | +$0.02 | `06a3c474` |
+| Summer Heatwave Peak | $12.40 | $2.94 | 22.60 kg | 12.76 kg | 28.11 kWh | 13.10 | 0.00 | +$0.00 | `3752e126` |
 | EV Road-Trip Night | $14.03 | $5.98 | 31.76 kg | 24.19 kg | 30.01 kWh | 13.10 | 0.00 | +$0.10 | `3c5f75be` |
 | Cloudy Low-Solar Day | $14.21 | $5.32 | 32.08 kg | 23.31 kg | 34.98 kWh | 13.10 | 0.00 | +$0.00 | `e2656c33` |
 
-ML-planned schedules have zero constraint violations and strictly beat baseline on bill across all 4 presets. The ML-vs-Oracle gap is non-negative on all presets (zero on Cloudy Low-Solar where the forecast happens to produce the same optimal placement).
+ML-planned schedules have zero constraint violations and strictly beat baseline on bill across all 4 presets. The ML-vs-Oracle gap is non-negative on all presets (near-zero on Summer Heatwave and Cloudy Low-Solar where the forecast happens to produce nearly the same optimal placement).
 
 ## Telemetry definitions
 
@@ -376,7 +377,7 @@ At each error level, the panel:
 
 Each level reports exact daily bill ($), daily carbon (kg CO2), peak import kW, constraint violation count, bill and carbon savings vs baseline, and deltas vs the base forecast level. The base level (multiplier 1.0) exactly matches the existing forecast-vs-oracle ML-realized evaluation, verified by unit tests.
 
-**Evaluated carbon weight (disclosed)**: at a bill-only carbon weight (lambda = 0) the optimizer's effective price is the tariff alone, so solar and carbon forecast perturbations cannot change any placement decision and the sweep is genuinely flat. The panel therefore evaluates the sweep at the user's carbon weight when forecast error changes schedule decisions there, and otherwise falls back to a disclosed balanced carbon weight (candidates 0.55 and 0.70 $/kg, verified against the real engine to expose forecast-error sensitivity on all 4 presets: 0.55 on Winter, Summer, and EV Road-Trip; 0.70 on Winter, EV Road-Trip, and Cloudy). The exact evaluated weight and the user's own weight are always stated in the panel weight note, the disclosure line, the CSV export (evaluation_lambda column), the JSON report, and the print card line. On the default Winter Peak Weekday load the panel shows real engine-computed variation: at the +10% and +20% levels the scheduler moves the water heater from the night window to the low-carbon midday window, changing the realized bill from $4.25 to $3.90/day and carbon from 18.29 to 15.74 kg/day. The panel also honestly discloses that this midday move leaves no valid 6-hour slot for the pool pump, which the greedy optimizer leaves unscheduled at those levels (counted in the violation column with an explicit message), so the delta is never misread as the pump running cleaner.
+**Evaluated carbon weight (disclosed)**: at a bill-only carbon weight (lambda = 0) the optimizer's effective price is the tariff alone, so solar and carbon forecast perturbations cannot change any placement decision and the sweep is genuinely flat. The panel therefore evaluates the sweep at the user's carbon weight when forecast error changes schedule decisions there, and otherwise falls back to a disclosed balanced carbon weight (candidates 0.55 and 0.70 $/kg, verified against the real engine to expose forecast-error sensitivity on all 4 presets: 0.55 on Winter, Summer, and EV Road-Trip; 0.70 on Winter, EV Road-Trip, and Cloudy). The exact evaluated weight and the user's own weight are always stated in the panel weight note, the disclosure line, the CSV export (evaluation_lambda column), the JSON report, and the print card line. On the default Winter Peak Weekday load the panel shows real engine-computed variation: at the +10% and +20% levels the scheduler moves the water heater from the night window to the low-carbon midday window, changing the realized bill from $4.23 to $3.97/day (+10%) and $3.87/day (+20%), and carbon from 18.26 to 15.56 kg/day. The panel also honestly discloses that this midday move leaves no valid 6-hour slot for the pool pump, which the greedy optimizer leaves unscheduled at those levels (counted in the violation column with an explicit message), so the delta is never misread as the pump running cleaner.
 
 The panel renders a pure-DOM SVG dual-axis line chart (zero `innerHTML`, pure `createElementNS`/`textContent`) plotting daily bill ($) on the left axis and daily carbon (kg CO2) on the right axis across the 5 error levels, with the base forecast highlighted by a vertical dashed marker. Five clickable >=44x44px error-level buttons let the user highlight any level in the chart and table. All SVG labels use theme-safe CSS custom properties verified at WCAG AA contrast in both light and dark themes.
 
@@ -387,8 +388,8 @@ The panel renders a pure-DOM SVG dual-axis line chart (zero `innerHTML`, pure `c
 ## Development
 
 ```
-npm test        # run 1278 deterministic tests (node --test, zero dependencies)
-npm run check   # 60 static checks: syntax, external URLs, Math.random, dashes, paths
+npm test        # run 1314 deterministic tests (node --test, zero dependencies)
+npm run check   # 61 static checks: syntax, external URLs, Math.random, dashes, paths
 ```
 
 ## AI disclosure

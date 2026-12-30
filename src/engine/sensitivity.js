@@ -157,7 +157,7 @@ export function computeSensitivitySweep(actualDataset, mlForecast, options = {})
       annualizedBillUSD: telemetry.annualizedBillUSD,
       annualizedCarbonKG: telemetry.annualizedCarbonKG,
       violationCount: violations.length,
-      violations: violations.map((v) => ({ ...v })),
+      violations: violations.map((v) => (typeof v === 'string' ? v : { ...v })),
       violationMessages: violations.map((v) => String(v)),
       unplacedApplianceIds,
       billSavingsVsBaselineUSD: baseline.billUSD - telemetry.billUSD,

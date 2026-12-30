@@ -5,7 +5,7 @@
 // the core engine directly (optimize on forecast, solveFlows on actuals),
 // delta math vs base, determinism (same input -> byte-identical output),
 // zero NaN/undefined/Infinity, OWASP CSV formula neutralization, formatting
-// helpers, print line builder, violation summary, SW v19 contract
+// helpers, print line builder, violation summary, SW v20 contract
 // (sensitivity.js precached), UI hygiene (zero innerHTML in sensitivity
 // render, 44px level buttons, theme-safe SVG tokens), and zero diff in core
 // engine files and LICENSE (SHA-256 pinned).
@@ -601,15 +601,15 @@ describe('buildSensitivityViolationSummary', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v19 contract: sensitivity.js precached
+// SW v20 contract: sensitivity.js precached
 // ---------------------------------------------------------------------------
-describe('sw.js v19 sensitivity contract', () => {
+describe('sw.js v20 sensitivity contract', () => {
   test('sensitivity.js is in STATIC_ASSETS', () => {
     assert.ok(SW_SRC.includes("'./src/engine/sensitivity.js'"), 'sensitivity.js pre-cached');
   });
 
-  test('cache name is wattwindow-v19-static', () => {
-    assert.ok(SW_CODE.includes("'v19-static'"), 'cache suffix is v19-static');
+  test('cache name is wattwindow-v20-static', () => {
+    assert.ok(SW_CODE.includes("'v20-static'"), 'cache suffix is v20-static');
     assert.ok(!SW_CODE.includes('v13-static'), 'old v13 cache name fully removed');
     assert.ok(!SW_CODE.includes('v12-static'), 'old v12 cache name fully removed');
     assert.ok(!SW_CODE.includes('v11-static'), 'old v11 cache name fully removed');
@@ -627,7 +627,7 @@ describe('core engine zero-diff (presets, constraints, optimizer, ml-forecast, e
   const PINNED_CORE_HASHES = {
     'src/engine/constraints.js': '07222e8d8b6899f40fa3e6ee2295c5d5916c820c200df6bc74d153d91c438e47',
     'src/engine/ml-forecast.js': '4b5c68f1dcb9565309bd9f741a3ec196d59c9204a3452152721b89649add7c31',
-    'src/engine/optimizer.js': '6d044f1b8a3220ea37af46edfeb67c71bfeaa92960775da13efd1e82777ec83c',
+    'src/engine/optimizer.js': '9e59336f0afd5d4dfea3305e5102fa13ab3e362ceceb862789aeed04d25fee19',
     'src/engine/presets.js': 'a115ec53de7e0248669a8f82acef4f3f778cb0ae931594f6632a0a23850bdc24',
     'src/engine/verdict.js': '0e494c5e8550fae5cafcd9e43465448872d3874a54a48ba8f22f3e09f5ba6aa4',
     'src/engine/export.js': '208e388e0caf01c488f6a057a5b73f6c4d16853a70e14735b8071bb66a247503',

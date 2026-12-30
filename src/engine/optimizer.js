@@ -443,8 +443,8 @@ export function optimize(dataset) {
   // Step 2: EV allocation
   allocateEV(placements, dataset);
 
-  // Step 3: improvement passes
-  const { rows } = improvementPasses(placements, dataset, 500);
+  // Step 3: improvement passes (returns post-improvement placements AND rows)
+  const { placements: improvedPlacements, rows } = improvementPasses(placements, dataset, 500);
 
   // Step 4: validate
   const violations = validateSchedule(rows, dataset);
@@ -453,7 +453,7 @@ export function optimize(dataset) {
 
   return {
     rows,
-    placements,
+    placements: improvedPlacements,
     telemetry,
     violations,
     objective: objectiveValue(rows, dataset),
