@@ -5,7 +5,7 @@
 // the core engine directly (optimize on forecast, solveFlows on actuals),
 // delta math vs base, determinism (same input -> byte-identical output),
 // zero NaN/undefined/Infinity, OWASP CSV formula neutralization, formatting
-// helpers, print line builder, violation summary, SW v18 contract
+// helpers, print line builder, violation summary, SW v19 contract
 // (sensitivity.js precached), UI hygiene (zero innerHTML in sensitivity
 // render, 44px level buttons, theme-safe SVG tokens), and zero diff in core
 // engine files and LICENSE (SHA-256 pinned).
@@ -601,15 +601,15 @@ describe('buildSensitivityViolationSummary', () => {
 });
 
 // ---------------------------------------------------------------------------
-// SW v18 contract: sensitivity.js precached
+// SW v19 contract: sensitivity.js precached
 // ---------------------------------------------------------------------------
-describe('sw.js v18 sensitivity contract', () => {
+describe('sw.js v19 sensitivity contract', () => {
   test('sensitivity.js is in STATIC_ASSETS', () => {
     assert.ok(SW_SRC.includes("'./src/engine/sensitivity.js'"), 'sensitivity.js pre-cached');
   });
 
-  test('cache name is wattwindow-v18-static', () => {
-    assert.ok(SW_CODE.includes("'v18-static'"), 'cache suffix is v18-static');
+  test('cache name is wattwindow-v19-static', () => {
+    assert.ok(SW_CODE.includes("'v19-static'"), 'cache suffix is v19-static');
     assert.ok(!SW_CODE.includes('v13-static'), 'old v13 cache name fully removed');
     assert.ok(!SW_CODE.includes('v12-static'), 'old v12 cache name fully removed');
     assert.ok(!SW_CODE.includes('v11-static'), 'old v11 cache name fully removed');

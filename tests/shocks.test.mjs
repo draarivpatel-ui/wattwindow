@@ -436,10 +436,10 @@ describe('page wiring', () => {
   const CSS = read('styles.css');
   const block = APP.slice(APP.indexOf('const shockNarrow'), APP.indexOf('// Forecast Uncertainty & Error-Budget Sensitivity Panel'));
 
-  test('service worker v18 precaches shocks.js', () => {
+  test('service worker v19 precaches shocks.js', () => {
     const sw = read('sw.js');
     assert.ok(sw.includes("'./src/engine/shocks.js'"));
-    assert.ok(sw.includes("'v18-static'"));
+    assert.ok(sw.includes("'v19-static'"));
     assert.ok(!sw.includes('v15-static'));
   });
 
