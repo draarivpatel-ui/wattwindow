@@ -71,7 +71,7 @@ Target audience: any household on a time-of-use tariff with flexible loads and o
 
 ## AI disclosure (per rule 2)
 
-- AI coding tools wrote most of the code and tests under solo human direction. They were also used for brainstorming, research, and documentation.
+- AI coding tools wrote most of the code and tests. They were also used for brainstorming, research, and documentation.
 - **The optimizer core is deterministic**, not machine learning. It uses greedy placement plus deterministic improvement passes. No model claims are made about it.
 - **The ML forecaster is a real on-device model**: Ridge Regression trained in-browser on seeded synthetic educational telemetry. It runs locally with zero network calls. Training data is clearly labeled as synthetic in the UI and README. Held-out metrics use recursive 24-hour rollout matching the deployment regime, with zero target leakage (verified by unit tests).
 - All AI use is disclosed here and in the README per the hackathon rules.
