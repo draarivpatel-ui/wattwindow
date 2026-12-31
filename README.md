@@ -1,6 +1,6 @@
 # WattWindow
 
-Zero-backend, offline-first home energy optimizer built for **12 Days of AI** (AI for Planet category).
+Your car and water heater could wait until night. See what that saves, hour by hour.
 
 Live at: https://aariv.xyz/wattwindow/
 
@@ -8,7 +8,15 @@ Repo: https://github.com/draarivpatel-ui/wattwindow
 
 Demo video: https://youtu.be/j5gBSQEAcoM
 
-WattWindow shows a homeowner their hourly time-of-use tariff curve next to their rooftop solar curve, lets them drag flexible loads (EV, home battery, dishwasher, laundry, pool pump, water heater) across a 24-hour grid, and runs a deterministic optimizer that re-plans the whole day to cut both the electric bill and carbon emissions, with before/after telemetry and CSV export.
+Your car and your water heater could both wait until the middle of the night. What would that save?
+
+Try it. Open https://aariv.xyz/wattwindow/ and press Optimize My Day. On the sample winter weekday the same home, with the same solar panels and battery, goes from $12.46 to $4.19 for the day. No job gets less power. The car and the water heater move to after midnight, the dishwasher waits until 9 PM, and the battery carries the evening. Then drag one hour of car charging back to 6 PM and watch the bill climb.
+
+The home, the prices and the weather are made up samples, so this is not a saving measured in a real house.
+
+## The problem
+
+Households on time-of-use electricity rates pay more when they run flexible loads (EV charging, dishwashers, laundry, pool pumps, water heaters) during the 4 PM to 9 PM peak window, when electricity in the sample rates costs 4x the night price and grid carbon intensity spikes as peaker plants come online. Few people see those prices hour by hour, so nothing tells them which jobs could simply wait.
 
 ## Quick start
 
