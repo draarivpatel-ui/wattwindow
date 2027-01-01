@@ -8,6 +8,8 @@ Repo: https://github.com/draarivpatel-ui/wattwindow
 
 Demo video: https://youtu.be/j5gBSQEAcoM
 
+Track: AI for Planet
+
 Your car and your water heater could both wait until the middle of the night. What would that save?
 
 Try it. Open https://aariv.xyz/wattwindow/ and press Optimize My Day. On the sample winter weekday the same home, with the same solar panels and battery, goes from $12.46 to $4.19 for the day. No job gets less power. The car and the water heater move to after midnight, the dishwasher waits until 9 PM, and the battery carries the evening. Then drag one hour of car charging back to 6 PM and watch the bill climb.
@@ -224,7 +226,7 @@ Every schedule produces an FNV-1a 32-bit hash over the canonical CSV string. The
 
 ## Storage & Shifting Attribution
 
-The attribution comparator answers the #1 homeowner question: "How much of my savings comes from smart shifting alone vs adding a home battery?" It runs the existing deterministic optimizer across 3 storage configurations on the active scenario and tariff:
+The attribution comparator answers the #1 homeowner question: "How much of my savings comes from smart shifting with no battery vs adding a home battery?" It runs the existing deterministic optimizer across 3 storage configurations on the active scenario and tariff:
 
 | Storage | Configuration | What it isolates |
 |---|---|---|
@@ -243,6 +245,8 @@ Each tier reports the **best achievable** bill and carbon across all tiers with 
 | EV Road-Trip Night | $14.03 | $7.47 | $5.98 | $5.16 | $6.56/day | $1.49/day | $0.82/day |
 | Cloudy Low-Solar Day | $14.21 | $6.45 | $5.32 | $4.61 | $7.76/day | $1.13/day | $0.71/day |
 
+Note: `0 kWh (Shift Only)` and `Shift Savings` (e.g., `$7.15/day` on Winter Peak Weekday) compare shifting with no battery (`0 kWh`) against the unshifted baseline home that has the `10 kWh` battery (`Baseline` column), rather than against a no-battery baseline.
+
 **Winter Peak Weekday detail** (the default preset):
 
 | Metric | Baseline | 0 kWh | 10 kWh | 20 kWh |
@@ -259,7 +263,7 @@ Attribution breakdown for Winter Peak Weekday:
 | Additional Home Battery (10 kWh) | $1.12/day | 2.01 kg/day | $407/yr | 735 kg/yr |
 | Double Storage (20 kWh) | $0.00/day | 0.00 kg/day | $0/yr | 0 kg/yr |
 
-On Winter Peak Weekday and Summer Heatwave Peak, doubling storage from 10 kWh to 20 kWh adds $0/day: the greedy optimizer already captures all available arbitrage with 10 kWh on those tariffs. On EV Road-Trip Night and Cloudy Low-Solar Day, the extra capacity adds $0.82/day and $0.71/day respectively. Smart shifting alone consistently delivers the majority of total savings (81.5-93.9% depending on preset, engine-verified: 86.5% Winter, 93.9% Summer, 81.5% EV Road-Trip, 87.3% Cloudy), which is the key insight for homeowners deciding whether a battery purchase is worth it.
+On Winter Peak Weekday and Summer Heatwave Peak, doubling storage from 10 kWh to 20 kWh adds $0/day: the greedy optimizer already captures all available arbitrage with 10 kWh on those tariffs. On EV Road-Trip Night and Cloudy Low-Solar Day, the extra capacity adds $0.82/day and $0.71/day respectively. Comparing shifting with no battery (0 kWh) against a home that has the 10 kWh battery but does not shift (baseline), shifting delivers 81.5-93.9% of total savings depending on preset (engine-verified: 86.5% Winter, 93.9% Summer, 81.5% EV Road-Trip, 87.3% Cloudy), which is the key insight for homeowners deciding whether a battery purchase is worth it.
 
 ## Bill vs Carbon Pareto Frontier
 
