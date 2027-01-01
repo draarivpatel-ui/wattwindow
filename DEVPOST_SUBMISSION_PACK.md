@@ -5,7 +5,7 @@
 **Entry type**: Solo
 **Live Demo**: https://aariv.xyz/wattwindow/
 **Repo**: https://github.com/draarivpatel-ui/wattwindow
-**Demo Video**: https://youtu.be/h-0QCD1GsZM
+**Demo Video**: https://youtu.be/jeZD4xijM5c
 
 Track: AI for Planet
 

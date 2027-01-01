@@ -6,7 +6,7 @@ Live at: https://aariv.xyz/wattwindow/
 
 Repo: https://github.com/draarivpatel-ui/wattwindow
 
-Demo video: https://youtu.be/h-0QCD1GsZM
+Demo video: https://youtu.be/jeZD4xijM5c
 
 Track: AI for Planet
 
